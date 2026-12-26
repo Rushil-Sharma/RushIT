@@ -1,0 +1,121 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RushIT</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body data-screen="menu">
+<canvas id="view" aria-hidden="true"></canvas>
+
+<form id="menu">
+  <section class="sign side">
+    <h1>RushIT</h1>
+    <fieldset>
+      <legend>Track</legend>
+      <div id="tracks"></div>
+    </fieldset>
+    <h2 id="board-title"></h2>
+    <ol id="board" class="board"></ol>
+    <p id="board-empty">No laps yet. Set the first one.</p>
+  </section>
+
+  <div id="map-slot"></div>
+
+  <section class="sign spec" aria-label="Selected car">
+    <h2 id="car-name"></h2>
+    <p id="car-blurb"></p>
+    <div id="car-stats"></div>
+    <h3>Paint</h3>
+    <div id="paint"></div>
+    <button type="button" id="paint-reset" class="quiet">Original colours</button>
+  </section>
+
+  <fieldset class="garage">
+    <legend class="sr">Car</legend>
+    <div id="cars"></div>
+  </fieldset>
+
+  <section class="sign go">
+    <label for="driver">Driver name</label>
+    <input id="driver" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Player">
+    <button type="submit">Start driving</button>
+    <p>Arrows or WASD to drive. Space: nitro. X or K: drift. C: camera. E: finish.</p>
+  </section>
+</form>
+
+<div id="hud">
+  <div class="sign clock">
+    <output id="lap-time">0:00.000</output>
+    <p id="delta"></p>
+    <dl>
+      <div><dt>Lap</dt><dd id="lap-no"></dd></div>
+      <div><dt>Last</dt><dd id="lap-last"></dd></div>
+      <div><dt>Best this run</dt><dd id="lap-best"></dd></div>
+      <div><dt>Track record</dt><dd id="lap-record"></dd></div>
+    </dl>
+  </div>
+  <canvas id="minimap" width="440" height="320" aria-hidden="true"></canvas>
+  <div class="corner">
+    <button type="button" id="camera"></button>
+    <button type="button" id="finish">Finish (E)</button>
+  </div>
+  <div class="speed"><span id="speed">0</span><small>km/h</small><div id="nitro" aria-hidden="true"></div></div>
+  <div id="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+  <p id="toast" role="status"></p>
+</div>
+
+<dialog id="pause" class="sign">
+  <h2>Paused</h2>
+  <button type="button" id="resume">Resume</button>
+  <button type="button" id="restart">Restart from the grid</button>
+  <button type="button" id="end">Finish and see results</button>
+  <button type="button" id="quit" class="quiet">Change track or car</button>
+  <div class="options">
+    <label><input type="checkbox" id="opt-ghost"> Ghost of your best lap (G)</label>
+    <label><input type="checkbox" id="opt-line"> Fastest line (L)</label>
+    <label><input type="checkbox" id="opt-sound"> Sound (M)</label>
+    <label>Volume <input type="range" id="opt-volume" min="0" max="100"></label>
+  </div>
+  <p>C: camera. B: look back. Drag the mouse: look around. R: restart. Esc: resume.</p>
+</dialog>
+
+<dialog id="results" class="sign" aria-labelledby="results-title">
+  <h2 id="results-title"></h2>
+  <p id="results-lead"></p>
+  <div class="results-grid">
+    <section>
+      <dl id="results-stats"></dl>
+      <ol id="results-laps"></ol>
+    </section>
+    <section>
+      <h3>Your trickiest corners</h3>
+      <canvas id="results-map" width="600" height="400" aria-hidden="true"></canvas>
+      <ol id="results-corners"></ol>
+    </section>
+  </div>
+  <div class="row">
+    <button type="button" id="again">Drive again</button>
+    <button type="button" id="leave" class="quiet">Change track or car</button>
+  </div>
+</dialog>
+
+<script src="vendor/three.js"></script>
+<script src="js/data.js"></script>
+<script src="js/track.js"></script>
+<script src="js/physics.js"></script>
+<script src="js/lap.js"></script>
+<script src="js/leaderboard.js"></script>
+<script src="js/line.js"></script>
+<script src="js/ghost.js"></script>
+<script src="js/stats.js"></script>
+<script src="js/audio.js"></script>
+<script src="js/minimap.js"></script>
+<script src="js/crowd3d.js"></script>
+<script src="js/world3d.js"></script>
+<script src="js/car3d.js"></script>
+<script src="js/view3d.js"></script>
+<script src="js/main.js"></script>
+</body>
+</html>
