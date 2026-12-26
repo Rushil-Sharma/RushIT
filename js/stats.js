@@ -9,7 +9,7 @@
     const zones = cs.map((c, i) => {
       const before = i ? cs[i - 1].to : 0, after = i < cs.length - 1 ? cs[i + 1].from : track.length;
       const from = Math.max(c.from - 350, (before + c.from) / 2), to = Math.min(c.to + 200, (c.to + after) / 2);
-      const timeAt = (s) => profile.time[Math.min(profile.time.length - 1, track.points.findLastIndex((p) => p.s <= s))];
+      const timeAt = (s) => profile.grid[Math.min(profile.grid.length - 1, track.points.findLastIndex((p) => p.s <= s))];
       return { corner: c, from, to, ideal: timeAt(to) - timeAt(from), passes: 0, time: 0, offs: 0, hits: 0, slowest: Infinity };
     });
     return { track, zones, laps: [], top: 0, distance: 0, time: 0, offTime: 0, offs: 0, driftTime: 0, hits: 0,

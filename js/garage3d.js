@@ -19,7 +19,7 @@
     scene.environment = env.texture; scene.environmentIntensity = 0.85;
 
     const key = new T.DirectionalLight('#fff4e2', 2.2); key.position.set(3, 8, 4); key.castShadow = true;
-    key.shadow.mapSize.set(2048, 2048); key.shadow.radius = 6; key.shadow.normalBias = 0.03;
+    key.shadow.mapSize.set(2048, 2048); if (R.lite) key.castShadow = false; key.shadow.radius = 6; key.shadow.normalBias = 0.03;
     Object.assign(key.shadow.camera, { left: -5, right: 5, top: 5, bottom: -5, near: 1, far: 16 });
     const rim = new T.DirectionalLight('#9db8ff', 0.9); rim.position.set(-6, 3, -5);
     const under = new T.DirectionalLight('#ffffff', 0.7); under.position.set(1, -5, 2); // lights the mirror image
@@ -65,7 +65,9 @@
       fixtures.visible = tunnel < 0.5;
       return { arrive: e, tunnel };
     }
-    return { scene, env: env.texture, place, update, get pairs() { return pairs; }, get car() { return car; } };
+    // Zooming out must not lose the car in the fog or put a light tube in front of it.
+    function surround(distance) { scene.fog.near = Math.max(11, distance + 3); scene.fog.far = scene.fog.near + 16; fixtures.visible = fixtures.visible && distance < 13.5; }
+    return { scene, env: env.texture, key, surround, place, update, get pairs() { return pairs; }, get car() { return car; } };
   }
 
   R.createGarage = createGarage;

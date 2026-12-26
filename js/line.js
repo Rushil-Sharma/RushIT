@@ -39,7 +39,7 @@
   }
 
   // For one car: limit = fastest it may go at each sample and still make what follows;
-  // time = when a clean lap would reach each sample (ms).
+  // time = when a clean flying lap would reach each sample (ms); grid = the same, starting from rest on the grid.
   function speedProfile(line, spec) {
     const N = line.length, brake = spec.brake * 0.62;
     const care = Math.min(0.9, 0.56 + spec.grip * 0.037) - (spec.wet ? 0.07 : 0); // low-grip cars run wide, so they need more margin
@@ -60,7 +60,16 @@
       t += 2000 * line[i].len / (v + to);
       v = to;
     }
-    return { limit, time, total: t };
+    const total = t, grid = [];
+    v = Math.sqrt(2 * spec.accel * 0.8 * R.GRID); t = 2000 * R.GRID / v;
+    for (let i = 0; i < N; i++) {
+      grid[i] = t;
+      const push = spec.accel * 0.8 * (1 - (v / spec.topSpeed) ** 2) - 0.06 * v;
+      const to = Math.min(Math.sqrt(Math.max(1, v * v + 2 * push * line[i].len)), limit[(i + 1) % N]);
+      t += 2000 * line[i].len / (v + to);
+      v = to;
+    }
+    return { limit, time, grid, total };
   }
 
   // Steering that heads for a point further along the line.

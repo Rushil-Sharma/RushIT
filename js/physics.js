@@ -15,9 +15,9 @@
   const cornerSpeed = (spec, radius) => radius === Infinity ? Infinity :
     radius * spec.turn / (1 + radius * spec.turn * HIGH_SPEED_UNDERSTEER / spec.topSpeed);
 
-  // Cars start just behind the line, so the first lap starts when they cross it.
+  R.GRID = 90; // the grid is this far before the line
   function createCar(spec, track) {
-    const p = R.pointAt(track, -90);
+    const p = R.pointAt(track, -R.GRID);
     return { spec, x: p.x, y: p.y, angle: p.angle, vx: 0, vy: 0, steer: 0,
              speed: 0, slip: 0, nitro: 0.5, boosting: false, drifting: false, impact: 0, offRoad: false, near: R.nearest(track, p.x, p.y) };
   }

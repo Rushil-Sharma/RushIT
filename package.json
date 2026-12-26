@@ -5,6 +5,9 @@
   "description": "3D time-trial racing game",
   "scripts": {
     "test": "node --test",
+    "start": "node tools/serve.mjs",
+    "songs": "node tools/songs.mjs",
+    "aero": "node tools/aero.cjs",
     "vendor": "esbuild vendor/entry.js --bundle --minify --format=iife --global-name=THREE --legal-comments=inline --outfile=vendor/three.js"
   },
   "devDependencies": {

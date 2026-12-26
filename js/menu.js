@@ -23,6 +23,7 @@
     // ---------- Sections ----------
     const tabs = [...document.querySelectorAll('[data-tab]')];
     function open(name) {
+      if (name !== tab) view.resetZoom();
       tab = name; document.body.dataset.tab = name;
       tabs.forEach((t) => { t.setAttribute('aria-selected', t.dataset.tab === name); t.tabIndex = t.dataset.tab === name ? 0 : -1; });
       document.querySelectorAll('.panel').forEach((p) => { p.hidden = p.id !== `panel-${name}`; });
@@ -38,9 +39,20 @@
     });
 
     // ---------- Cars ----------
+    // Pictures are drawn when their card scrolls into view, one at a time, so the garage opens quickly.
+    const waiting = new Map(), queue = []; let busy = false;
+    const seen = new IntersectionObserver((list) => {
+      for (const { isIntersecting, target } of list) if (isIntersecting) { seen.unobserve(target); queue.push(target); }
+      if (!busy) drawNext();
+    }, { root: $('cars'), rootMargin: '0px 300px' });
+    function drawNext() {
+      const pic = queue.shift(); busy = !!pic; if (!pic) return;
+      if (game.screen === 'menu') { const c = waiting.get(pic); view.thumbnail(c, pic, paintFor(c)); } else queue.unshift(pic);
+      setTimeout(drawNext, game.screen === 'menu' ? 30 : 1000);
+    }
     $('cars').append(...R.CARS.map((c) => {
       const pic = thumbs[c.id] = el('canvas', { width: 360, height: 180 });
-      view.thumbnail(c, pic, paintFor(c));
+      waiting.set(pic, c); seen.observe(pic);
       return cards[c.id] = radio('car', c.id, c === game.spec, () => pickCar(c), pic, el('span', { textContent: c.name }));
     }));
     const step = (by) => { const i = (R.CARS.indexOf(game.spec) + by + R.CARS.length) % R.CARS.length; pickCar(R.CARS[i]); };
@@ -65,35 +77,47 @@
       const hero = $('hero'); hero.classList.remove('arrive'); void hero.offsetWidth; hero.classList.add('arrive'); // replay the entrance
       for (const [part] of R.PARTS) $(`paint-${part}`).value = paint[part];
       view.setCar(c, paint);
-      if (aero) view.setAero(true, showAir);
-      if (aero) showAir(null);
+      if (aero) { showAir(); view.setAero(true, showAir); }
     }
 
     // ---------- Airflow ----------
-    // Bars compare the cars with each other. They are not coefficients, and say so on screen.
-    function showAir(a) {
-      if (!a) { $('air-state').textContent = 'Starting the fan…'; $('air-bars').replaceChildren(bar('Drag', 0), bar('Turbulence', 0)); return; }
-      const size = (v) => (v < 0.34 ? 'Low' : v < 0.67 ? 'Medium' : 'High');
-      const drag = (a.drag * a.area - R.AIR_SCALE.drag[0]) / (R.AIR_SCALE.drag[1] - R.AIR_SCALE.drag[0]);
-      const wake = (a.wake * a.area - R.AIR_SCALE.wake[0]) / (R.AIR_SCALE.wake[1] - R.AIR_SCALE.wake[0]);
-      $('air-state').textContent = a.progress < 1 ? `Air settling, ${Math.round(a.progress * 100)}%` : 'Airflow settled';
-      $('air-bars').replaceChildren(bar('Drag', drag, size(drag)), bar('Turbulence', wake, size(wake)));
+    // Bars compare the cars with each other, from the simulated figures in airdata.js. They are not
+    // coefficients, and the text on screen says so.
+    const airRange = (k) => { const v = Object.values(R.AIR).map((a) => a[k]); return [Math.min(...v), Math.max(...v)]; };
+    function showAir(progress = 0) {
+      const a = R.AIR[game.spec.id];
+      $('air-state').textContent = !progress ? 'Starting the fan…' : progress < 1 ? `Air settling, ${Math.round(progress * 100)}%` : 'Airflow settled';
+      $('air-bars').replaceChildren(...[['Drag', 'drag'], ['Wake', 'wake']].map(([label, k]) => {
+        const [lo, hi] = airRange(k), v = (a[k] - lo) / (hi - lo); return bar(label, 0.08 + v * 0.92, v < 0.25 ? 'Low' : v < 0.55 ? 'Medium' : 'High');
+      }), bar('Front', a.area / airRange('area')[1], `${a.area.toFixed(1)} m²`));
     }
     function setAero(on) {
       aero = on; document.body.classList.toggle('aero', on);
       $('aero').setAttribute('aria-pressed', on); $('aero').textContent = on ? 'Back to car view' : 'Aerodynamics view';
-      if (on) showAir(null);
+      if (on) showAir();
       view.setAero(on, showAir);
     }
     $('aero').onclick = () => setAero(!aero);
 
     // ---------- Track and conditions ----------
-    $('tracks').append(...R.TRACKS.map((t) => {
-      const map = el('canvas', { width: 180, height: 130 });
-      R.drawMap(map.getContext('2d'), trackFor(t), { line: 6, color: '#fff' });
-      return radio('track', t.id, t === game.track, () => { game.track = t; prefs.track = t.id; changed(); }, map,
-        el('div', {}, el('b', { textContent: t.name }), el('span', { textContent: `${t.difficulty}, ${(trackFor(t).length / 10000).toFixed(1)} km` }), el('p', { textContent: t.blurb })));
-    }));
+    const rows = R.TRACKS.map((t) => {
+      const map = el('canvas', { width: 180, height: 130 }), course = trackFor(t);
+      R.drawMap(map.getContext('2d'), course, { line: 6, color: '#fff' });
+      const row = radio('track', t.id, t === game.track, () => { game.track = t; prefs.track = t.id; changed(); }, map,
+        el('div', {}, el('b', { textContent: t.name }), el('span', { textContent: `${t.difficulty}, ${(course.length / 10000).toFixed(1)} km` }), el('p', { textContent: t.blurb })));
+      return { row, difficulty: t.difficulty, length: R.lengthClass(course) };
+    }).sort((a, b) => R.DIFFICULTIES.indexOf(a.difficulty) - R.DIFFICULTIES.indexOf(b.difficulty));
+    $('tracks').append(...rows.map((r) => r.row));
+    const want = { difficulty: 'All', length: 'All', ...prefs.filter };
+    for (const [id, key, list] of [['difficulties', 'difficulty', R.DIFFICULTIES], ['lengths', 'length', R.LENGTHS]]) {
+      $(id).append(...['All', ...list].map((v) => radio(`filter-${key}`, v, want[key] === v, () => { want[key] = v; prefs.filter = want; savePrefs(); filter(); }, el('span', { textContent: v }))));
+    }
+    function filter() {
+      let shown = 0;
+      for (const r of rows) { const hide = (want.difficulty !== 'All' && r.difficulty !== want.difficulty) || (want.length !== 'All' && r.length !== want.length); r.row.hidden = hide; if (!hide) shown++; }
+      $('tracks-shown').textContent = shown === rows.length ? `${shown} tracks` : shown ? `${shown} of ${rows.length} tracks` : 'No track matches. Try another length or difficulty.';
+    }
+    filter();
     for (const [id, key, list] of [['times', 'time', R.TIMES], ['weathers', 'weather', R.WEATHERS]]) {
       $(id).append(...list.map(([value, label]) => radio(key, value, prefs[key] === value, () => { prefs[key] = value; changed(); }, el('span', { textContent: label }))));
     }
@@ -108,7 +132,7 @@
     function showRecords() {
       const rows = board.list(recordKey());
       $('board-title').textContent = game.track.name;
-      $('board-note').textContent = prefs.weather === 'rain' ? 'Wet laps' : 'Dry laps';
+      $('board-note').textContent = prefs.weather === 'rain' ? 'Wet laps, standing start' : 'Dry laps, standing start';
       $('board-empty').hidden = rows.length > 0;
       $('board').replaceChildren(...rows.map((r, i) => el('li', {}, el('span', { textContent: i + 1 }),
         el('span', {}, r.name, el('small', { textContent: r.car })), el('b', { textContent: R.formatTime(r.ms) }))));
@@ -144,6 +168,7 @@
     $('music-play').onclick = music.toggle; $('music-next').onclick = music.next; $('music-previous').onclick = music.previous;
     $('music-mute').onclick = () => music.setMuted(!music.muted);
     $('music-volume').oninput = (e) => music.setVolume(+e.target.value);
+    $('music-follow').onchange = (e) => music.setFollow(e.target.checked);
     const expand = (on) => { box.classList.toggle('open', on); $('music-title').setAttribute('aria-expanded', on); };
     $('music-title').onclick = () => expand(!box.classList.contains('open'));
     addEventListener('pointerdown', (e) => { if (!box.contains(e.target)) expand(false); });
@@ -155,6 +180,7 @@
       box.classList.toggle('playing', music.playing);
       $('music-play').setAttribute('aria-label', music.playing ? 'Pause' : 'Play');
       $('music-mute').setAttribute('aria-pressed', music.muted); $('music-mute').textContent = music.muted ? 'Unmute' : 'Mute';
+      $('music-follow').checked = music.follow;
       if (+$('music-volume').value !== music.volume) $('music-volume').value = music.volume;
       [...list.children].forEach((li, i) => li.firstChild.setAttribute('aria-current', i === music.current));
     });

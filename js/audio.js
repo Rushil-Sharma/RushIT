@@ -74,7 +74,7 @@
     function update(s, dt) {
       if (!ctx) return;
       awake = s.active && !muted;
-      set(master.gain, awake ? volume : 0, 0.06);
+      set(master.gain, awake ? volume * 0.7 : 0, 0.06); // sits under the music
       if (!s.active) return;
       const v = Math.abs(s.speed), share = v / s.spec.topSpeed, waiting = s.countdown > 0;
 
@@ -91,7 +91,7 @@
       for (const t of n.tones) set(t.o.frequency, freq * t.ratio * (1 + (Math.random() - 0.5) * 0.02 * growl), 0.02);
       set(n.tones[2].g.gain, 0.25 + growl * 0.5);
       set(n.muffle.frequency, 260 + rpm * 900 + load * (900 + rpm * 2600), 0.04);
-      set(n.engine.gain, (0.13 + 0.12 * rpm + 0.17 * load) * (shift > 0 ? 0.45 : 1), 0.03);
+      set(n.engine.gain, (0.08 + 0.07 * rpm + 0.1 * load) * (shift > 0 ? 0.45 : 1), 0.03);
 
       // Lifting off at high revs crackles
       popWait -= dt;
@@ -102,8 +102,8 @@
       set(n.tyre.g.gain, slide * 0.75 + stop * 0.14); set(n.tyre2.g.gain, slide * 0.42);
       set(n.tyre.f.frequency, 830 + slide * 260 + wobble * 50); set(n.tyre2.f.frequency, 1300 + slide * 300 + wobble * 80);
       set(n.brake.g.gain, stop * 0.11); set(n.brake.f.frequency, 1700 + v * 1.2);
-      set(n.wind.g.gain, 0.26 * Math.min(1.3, v / 700) ** 2); set(n.wind.f.frequency, 400 + v * 0.9);
-      set(n.roll.g.gain, s.offRoad ? 0 : 0.32 * Math.min(1, v / 600));
+      set(n.wind.g.gain, 0.17 * Math.min(1.3, v / 700) ** 2); set(n.wind.f.frequency, 400 + v * 0.9);
+      set(n.roll.g.gain, s.offRoad ? 0 : 0.2 * Math.min(1, v / 600));
       const loose = s.offRoad ? Math.min(1, v / 260) : 0;
       set(n.gravel.g.gain, loose * (0.55 + Math.random() * 0.5), 0.02); set(n.grit.g.gain, loose * Math.random() ** 3 * 0.4, 0.01);
 

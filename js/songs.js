@@ -3,7 +3,9 @@
 globalThis.RushIT = globalThis.RushIT || {};
 RushIT.SONGS = [
   'Hexane.mp3',
-  'Nitro_Overdrive.mp3',
   'Midnight Velocity.mp3',
   'NIGHTSHIFT.mp3',
+  'GHOST PROTOCOL.mp3',
+  'Nitro Overdrive.mp3',
+  'VELOCITY.mp3',
 ];

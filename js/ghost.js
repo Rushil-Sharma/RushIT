@@ -5,13 +5,13 @@
 
   // Samples are stored flat as whole numbers: x*10, y*10, angle*1000, progress.
   function createRecorder() {
-    let data = [], next = 0, far = 0;
+    let data = [], next = 0, far = -Infinity;
     return {
-      restart() { data = []; next = 0; far = 0; },
-      add(ms, car) {
+      restart() { data = []; next = 0; far = -Infinity; },
+      add(ms, car, progress = car.near.s) {
         if (ms < next) return;
         next = (data.length / 4 + 1) * EVERY;
-        far = Math.max(far, car.near.s); // reversing must not make progress run backwards
+        far = Math.max(far, progress); // reversing must not make progress run backwards
         data.push(Math.round(car.x * 10), Math.round(car.y * 10), Math.round(car.angle * 1000), Math.round(far));
       },
       finish: (ms, car, paint) => ({ ms, car, paint, data }),

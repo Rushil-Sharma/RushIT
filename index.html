@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>RushIT</title>
 <link rel="stylesheet" href="style.css">
 </head>
@@ -31,20 +31,22 @@
       <div id="air-bars"></div>
       <div class="scale" aria-hidden="true"></div>
       <div class="scale-ends"><span>Low pressure</span><span>High pressure</span></div>
-      <p class="key">Purple specks: turbulent air</p>
-      <p class="small">An illustration, not measured data. A coarse airflow simulation runs on this car's 3D shape; bars compare the cars with each other. It is too coarse for a real drag coefficient or downforce, and does not affect driving.</p>
+      <p class="key">Purple specks: air slowed by the car</p>
+      <p class="small">A live airflow simulation of this car's shape, with the road moving under it. Bars compare the cars with each other. It is not accurate enough for a real drag coefficient or downforce, and does not affect driving.</p>
     </div>
     <button type="button" id="aero" class="quiet" aria-pressed="false">Aerodynamics view</button>
   </section>
 
   <section class="panel" id="panel-tracks" role="tabpanel" hidden>
     <h2>Track</h2>
-    <div id="tracks" role="radiogroup" aria-label="Track"></div>
-    <h3>Time</h3>
-    <div id="times" class="switch" role="radiogroup" aria-label="Time"></div>
-    <h3>Weather</h3>
-    <div id="weathers" class="switch" role="radiogroup" aria-label="Weather"></div>
+    <div class="filter"><h3>Time</h3><div id="times" class="switch" role="radiogroup" aria-label="Time"></div></div>
+    <div class="filter"><h3>Weather</h3><div id="weathers" class="switch" role="radiogroup" aria-label="Weather"></div></div>
     <p id="rain-note" class="small">Wet road: less grip, longer braking. Wet laps have their own records.</p>
+    <div class="filter touch-only"><h3>Steering</h3><div id="steerings" class="switch" role="radiogroup" aria-label="Steering"></div></div>
+    <div class="filter first"><h3>Difficulty</h3><div id="difficulties" class="switch" role="radiogroup" aria-label="Show tracks of this difficulty"></div></div>
+    <div class="filter"><h3>Length</h3><div id="lengths" class="switch" role="radiogroup" aria-label="Show tracks of this length"></div></div>
+    <p id="tracks-shown" class="small" role="status"></p>
+    <div id="tracks" role="radiogroup" aria-label="Track"></div>
   </section>
   <section class="panel" id="panel-paint" role="tabpanel" hidden>
     <h2>Paint</h2>
@@ -85,10 +87,12 @@
         <button type="button" id="music-mute" class="quiet" aria-pressed="false">Mute</button>
         <input type="range" id="music-volume" min="0" max="100" aria-label="Music volume">
       </div>
+      <label class="follow"><input type="checkbox" id="music-follow"> Louder the faster I drive</label>
     </div>
   </section>
 </div>
 
+<div id="dip" aria-hidden="true"></div>
 <div id="hud">
   <div class="sign clock">
     <output id="lap-time">0:00.000</output>
@@ -104,9 +108,16 @@
   <div class="corner">
     <button type="button" id="camera"></button>
     <button type="button" id="finish">Finish (E)</button>
+    <button type="button" id="stop">Pause</button>
   </div>
   <div class="speed"><span id="speed">0</span><small>km/h</small><div id="nitro" aria-hidden="true"></div></div>
-  <div id="lights" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div id="touch" aria-label="Driving controls">
+    <div class="pad left"><button type="button" data-hold="ArrowLeft" aria-label="Steer left"></button><button type="button" data-hold="ArrowRight" aria-label="Steer right"></button></div>
+    <div id="wheel" aria-label="Steering wheel"><svg viewBox="-100 -100 200 200" aria-hidden="true"><circle r="84" fill="none" stroke="#15171c" stroke-width="26"/><circle r="84" fill="none" stroke="#ffffff50" stroke-width="2"/><path d="M-74 -4H74M0 0V76" stroke="#2a2e37" stroke-width="22"/><circle r="27" fill="#15171c" stroke="#ffffff50" stroke-width="2"/><path d="M-9 -84H9" stroke="#ffcb1f" stroke-width="26"/></svg></div>
+    <div id="tilt" aria-hidden="true"><i></i></div>
+    <div class="pad right"><button type="button" data-hold="KeyX">Drift</button><button type="button" data-hold="Space">Nitro</button><button type="button" class="pedal" data-hold="ArrowDown">Brake</button><button type="button" class="pedal" data-hold="ArrowUp">Accelerate</button></div>
+  </div>
+  <div id="lights" aria-hidden="true"><i></i><i></i><i></i><b id="lights-word"></b></div>
   <p id="toast" role="status"></p>
 </div>
 
@@ -122,8 +133,11 @@
     <label><input type="checkbox" id="opt-line"> Fastest line (L)</label>
     <label><input type="checkbox" id="opt-sound"> Game sound (M)</label>
     <label>Game volume <input type="range" id="opt-volume" min="0" max="100"></label>
+    <label class="touch-only">Steering <select id="opt-steering"></select></label>
+    <label>Graphics <select id="opt-graphics"><option value="auto">Automatic</option><option value="high">Full</option><option value="low">Light, for phones</option></select></label>
+    <p id="graphics-note" class="small" hidden>Changes when you go back to the garage.</p>
   </div>
-  <p>C: camera. B: look back. Drag the mouse: look around. N: next song. P: pause music. R: restart.</p>
+  <p class="keys-only">C: camera. B: look back. Drag the mouse: look around. N: next song. P: pause music. R: restart.</p>
 </dialog>
 
 <dialog id="results" class="sign" aria-labelledby="results-title">
@@ -154,6 +168,7 @@
 <script src="js/physics.js"></script>
 <script src="js/conditions.js"></script>
 <script src="js/aero.js"></script>
+<script src="js/airdata.js"></script>
 <script src="js/lap.js"></script>
 <script src="js/leaderboard.js"></script>
 <script src="js/line.js"></script>
@@ -162,6 +177,7 @@
 <script src="js/audio.js"></script>
 <script src="js/minimap.js"></script>
 <script src="js/stands3d.js"></script>
+<script src="js/roadside3d.js"></script>
 <script src="js/world3d.js"></script>
 <script src="js/car3d.js"></script>
 <script src="js/view3d.js"></script>
@@ -169,6 +185,7 @@
 <script src="js/aero3d.js"></script>
 <script src="js/music.js"></script>
 <script src="js/songs.js"></script>
+<script src="js/touch.js"></script>
 <script src="js/menu.js"></script>
 <script src="js/main.js"></script>
 </body>

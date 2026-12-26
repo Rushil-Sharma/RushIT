@@ -27,8 +27,10 @@
   const lineFor = (def) => lines[def.id] || (lines[def.id] = R.buildLine(trackFor(def)));
   const paintFor = (spec) => ({ ...spec.paint, ...prefs.paint[spec.id] });
   const driver = () => prefs.name || 'Player';
+  prefs.graphics = prefs.graphics || 'auto';
+  R.lite = prefs.graphics === 'low' || (prefs.graphics === 'auto' && (prefs.slow || R.weakDevice()));
   let view;
-  try { view = R.createView($('view')); } catch (err) {
+  try { view = R.createView($('view'), { onSlow() { if (prefs.graphics === 'auto') { prefs.slow = true; savePrefs(); } } }); } catch (err) {
     console.error(err);
     document.body.textContent = 'RushIT needs WebGL for its 3D graphics. Turn on hardware acceleration in your browser settings, then reload.';
     return;
@@ -58,10 +60,10 @@
     KeyN: () => { music.next(); toast(music.songs[music.current]?.title || 'No songs', 1.5); },
   };
   const held = new Set();
-  const pressed = (action) => [...held].some((code) => KEYS[code] === action);
+  const pressed = (action) => [...held, ...pads.values()].some((code) => KEYS[code] === action);
   const playerInput = () => ({
     throttle: pressed('up') ? 1 : 0, brake: pressed('down') ? 1 : 0,
-    steer: (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0),
+    steer: (pressed('right') ? 1 : 0) - (pressed('left') ? 1 : 0) || touch.steer(),
     handbrake: pressed('drift'), nitro: pressed('nitro'),
   });
   // After finishing, the car follows the road and rolls to a stop by itself.
@@ -73,24 +75,50 @@
     else if (ACTIONS[e.code] && !e.repeat && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); ACTIONS[e.code](); }
   });
   addEventListener('keyup', (e) => held.delete(e.code));
-  addEventListener('blur', () => { held.clear(); if (driving()) pause(); });
+  addEventListener('blur', () => { letGo(); if (driving()) pause(); });
+  document.addEventListener('visibilitychange', () => { if (document.hidden && driving()) pause(); });
 
   // Drag anywhere outside the panels to look around the car.
-  let dragFrom = null;
-  $('view').addEventListener('pointerdown', (e) => { dragFrom = [e.clientX, e.clientY]; $('view').setPointerCapture(e.pointerId); });
+  // In the garage, two fingers on a touchpad or screen (or a mouse wheel) zoom.
+  const fingers = new Map();
+  const spread = () => { const [a, b] = [...fingers.values()]; return Math.hypot(a[0] - b[0], a[1] - b[1]); };
+  $('view').addEventListener('pointerdown', (e) => { fingers.set(e.pointerId, [e.clientX, e.clientY]); $('view').setPointerCapture(e.pointerId); });
   $('view').addEventListener('pointermove', (e) => {
-    if (!dragFrom) return;
-    view.drag(e.clientX - dragFrom[0], e.clientY - dragFrom[1]);
-    dragFrom = [e.clientX, e.clientY];
+    const from = fingers.get(e.pointerId); if (!from) return;
+    const before = fingers.size === 2 ? spread() : 0;
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (fingers.size === 1) view.drag(e.clientX - from[0], e.clientY - from[1]);
+    else if (before && game.screen === 'menu') view.zoom(before / Math.max(spread(), 1));
   });
-  for (const type of ['pointerup', 'pointercancel']) $('view').addEventListener(type, () => { dragFrom = null; });
+  for (const type of ['pointerup', 'pointercancel', 'lostpointercapture']) $('view').addEventListener(type, (e) => { fingers.delete(e.pointerId); });
+  $('view').addEventListener('wheel', (e) => {
+    e.preventDefault(); // a touchpad pinch arrives as ctrl + wheel, and would zoom the page
+    if (game.screen !== 'menu') return;
+    const step = e.deltaY * (e.deltaMode === 1 ? 30 : 1); // some browsers count in lines
+    view.zoom(Math.exp(Math.max(-60, Math.min(60, step)) * (e.ctrlKey ? 0.012 : 0.0035)));
+  }, { passive: false });
+
+  // Pedals and steering on phones and tablets. Each finger holds whatever button it is on.
+  const touch = R.createTouch({ mode: prefs.steering, onMode(mode) { prefs.steering = mode; savePrefs(); }, say: (text) => toast(text, 5) });
+  const pads = new Map();
+  const hold = (id, code) => {
+    pads.set(id, code); if (!code) pads.delete(id);
+    document.querySelectorAll('[data-hold]').forEach((b) => b.classList.toggle('on', [...pads.values()].includes(b.dataset.hold)));
+  };
+  $('touch').addEventListener('pointerdown', (e) => { const b = e.target.closest('[data-hold]'); if (!b) return; e.preventDefault(); b.releasePointerCapture?.(e.pointerId); hold(e.pointerId, b.dataset.hold); });
+  addEventListener('pointermove', (e) => { if (pads.has(e.pointerId)) { const b = document.elementFromPoint(e.clientX, e.clientY)?.closest?.('[data-hold]'); if (b) hold(e.pointerId, b.dataset.hold); } });
+  for (const type of ['pointerup', 'pointercancel']) addEventListener(type, (e) => hold(e.pointerId, null));
+  $('touch').addEventListener('contextmenu', (e) => e.preventDefault());
+  const letGo = () => { held.clear(); pads.clear(); hold(-1, null); touch.release(); };
+  $('stop').onclick = () => { $('stop').blur(); if (driving()) pause(); };
 
   function nextCamera() {
     game.camera = (game.camera + 1) % R.CAMERAS.length;
     prefs.camera = R.CAMERAS[game.camera].id; savePrefs();
     showCamera();
   }
-  const showCamera = () => { $('camera').textContent = `${R.CAMERAS[game.camera].name} camera (C)`; };
+  const showCamera = () => { $('camera').textContent = `${R.CAMERAS[game.camera].name} camera${touch.on ? '' : ' (C)'}`; };
+  if (touch.on) $('finish').textContent = 'Finish';
   $('camera').onclick = () => { nextCamera(); $('camera').blur(); };
   $('finish').onclick = () => { $('finish').blur(); finish(); };
 
@@ -103,6 +131,8 @@
   }
   function toggle(name, label) { prefs[name] = !prefs[name]; savePrefs(); applyOptions(); toast(`${label} ${prefs[name] ? 'on' : 'off'}`, 1.2); }
   for (const o of OPTIONS) $(`opt-${o}`).onchange = (e) => { prefs[o] = e.target.checked; savePrefs(); applyOptions(); };
+  $('opt-graphics').value = prefs.graphics;
+  $('opt-graphics').onchange = (e) => { prefs.graphics = e.target.value; prefs.slow = false; savePrefs(); $('graphics-note').hidden = false; };
   $('opt-volume').oninput = (e) => { prefs.volume = +e.target.value; savePrefs(); applyOptions(); };
 
   // ---------- Moving between the garage and the track ----------
@@ -119,6 +149,7 @@
     }
   }
   function showMenu() {
+    if (!$('graphics-note').hidden) { location.reload(); return; } // everything is rebuilt for the new graphics setting
     game.screen = document.body.dataset.screen = 'menu';
     game.paused = game.finished = false;
     view.setGhost();
@@ -127,7 +158,7 @@
   }
   function toMenu() { curtain('RushIT', 'Garage', showMenu); $('results').close(); $('pause').close(); } // open dialogs would cover the curtain
   const describe = () => `${R.TIMES.find((t) => t[0] === prefs.time)[1]}, ${R.WEATHERS.find((w) => w[0] === prefs.weather)[1].toLowerCase()}`;
-  const toRace = () => curtain(game.track.name, `${game.spec.name}. ${describe()}`, () => { menu.hide(); startRace(); });
+  const toRace = () => { touch.enterRace(); return curtain(game.track.name, `${game.spec.name}. ${describe()}`, () => { menu.hide(); startRace(); }); };
 
   // ---------- Race ----------
   let toastUntil = 0;
@@ -161,19 +192,23 @@
     gridStart();
   }
 
-  function gridStart() {
+  // keep: a lap just ended, so the driver's fingers stay on the controls and its time stays on screen.
+  function gridStart(keep = false) {
     resetCar();
     game.screen = document.body.dataset.screen = 'race';
     game.paused = game.finished = false;
     scrollTo(0, 0);
-    game.timer = R.createLapTimer(game.course.length, game.car.near.s);
+    game.timer = R.createLapTimer(game.course.length, game.car.near.s, true);
+    game.recorder.restart();
     R.breakSession(game.session);
     game.clock = 0;          // ms since the lights went green
-    game.countdown = 3;      // seconds left before green
+    game.countdown = 2.7;    // seconds left before green
     game.lit = 0;
+    game.returning = 0;      // seconds left before the car is put back on the grid
+    $('dip').className = '';
     game.wrongWay = 0;
-    held.clear(); audio.reset();
-    $('toast').textContent = '';
+    if (!keep) { letGo(); $('toast').textContent = ''; }
+    audio.reset();
     updateLapInfo();
   }
   function updateLapInfo() {
@@ -186,7 +221,7 @@
   function pause() {
     if (game.paused) return;
     game.paused = true;
-    held.clear();
+    letGo();
     $('pause-music').append($('music'));
     $('pause').showModal();
   }
@@ -200,8 +235,10 @@
   $('pause').addEventListener('close', () => $('music-home').append($('music')));
 
   function onLapEvent(event) {
-    game.recorder.restart();
-    if (event.type === 'cut') { toast('Lap not counted: you missed part of the track'); audio.play('cut'); }
+    if (event.type === 'start') return;
+    game.returning = 0.6; // every lap starts from rest, so none gains from the speed of the one before
+    $('dip').className = 'down';
+    if (event.type === 'cut') { toast('Lap not counted: you missed part of the track', 4); audio.play('cut'); }
     if (event.type === 'lap') {
       game.session.laps.push(event.ms);
       const place = board.add(recordKey(), {
@@ -221,13 +258,14 @@
   function finish() {
     if (!driving()) return;
     game.finished = true;
-    held.clear();
+    game.returning = 0; $('dip').className = '';
+    letGo();
     const sum = R.summarise(game.session), n = sum.laps.length;
     const count = (k, one, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
     const times = (k) => ['', 'once', 'twice'][k] || `${k} times`;
     $('results-title').textContent = `${game.track.name}`;
     $('results-lead').textContent = `${game.spec.name}. ${describe()}. ` + (n ? `${count(n, 'lap')} finished. Best lap ${R.formatTime(sum.best)}.`
-      : 'No full lap this time. Cross the line, drive a whole lap, and your times will show here.');
+      : 'No full lap this time. Drive a whole lap, and your times will show here.');
     const rows = [
       n && ['Average lap', R.formatTime(sum.average)],
       sum.spread !== null && ['Best to worst lap', `${(sum.spread / 1000).toFixed(2)} s apart`],
@@ -259,24 +297,26 @@
     game.prev = { x: car.x, y: car.y, angle: car.angle };
     if (game.countdown > 0) {
       game.countdown -= STEP;
-      const lit = Math.min(3, 3 - Math.floor(game.countdown));
+      const lit = 3 - Math.ceil(game.countdown); // Ready, then Set
       if (game.countdown <= 0) audio.play('go'); else if (lit > game.lit) audio.play('light');
       game.lit = lit;
       return;
     }
 
-    const input = game.finished ? parkingInput(car) : playerInput();
+    const input = game.finished || game.returning > 0 ? parkingInput(car) : playerInput();
     game.braking = input.brake > 0;
     R.stepCar(car, input, track, STEP);
     game.impact = Math.max(game.impact || 0, car.impact);
     if (game.finished) return;
+    if (game.returning > 0) { if ((game.returning -= STEP) <= 0) gridStart(true); return; }
 
     const t0 = game.clock;
     game.clock += STEP * 1000;
     const event = R.updateLap(game.timer, car.near.s, t0, game.clock);
     if (event && event.type === 'lap') game.finishedLap = game.recorder.finish(event.ms, game.spec.id, paintFor(game.spec));
     if (event) onLapEvent(event);
-    if (game.timer.startedAt !== null) game.recorder.add(game.clock - game.timer.startedAt, car);
+    if (game.returning > 0) { game.clock = event.ms ?? game.clock; return; }
+    game.recorder.add(game.clock, car, R.lapProgress(game.timer, car.near.s));
     R.stepSession(game.session, car, STEP);
 
     const along = car.vx * Math.cos(car.near.angle) + car.vy * Math.sin(car.near.angle);
@@ -285,20 +325,22 @@
   }
 
   // ---------- Drawing ----------
-  const ghostPose = (ms) => (prefs.ghost && game.ghost && game.timer?.startedAt !== null && !game.finished ? R.ghostAt(game.ghost, ms) : null);
+  const ghostPose = (ms) => (prefs.ghost && game.ghost && game.clock > 0 && !game.finished ? R.ghostAt(game.ghost, ms) : null);
 
   function drawHud(now, ghost, lapMs) {
     $('lap-time').textContent = R.formatTime(lapMs);
     $('speed').textContent = Math.round(Math.abs(game.car.speed) * R.KMH);
-    const showDelta = prefs.ghost && game.ghost && game.timer.startedAt !== null && lapMs > 500;
+    const showDelta = prefs.ghost && game.ghost && lapMs > 500 && !(game.returning > 0);
     if (showDelta) {
-      const d = (lapMs - R.ghostTimeAt(game.ghost, game.car.near.s)) / 1000;
+      const d = (lapMs - R.ghostTimeAt(game.ghost, R.lapProgress(game.timer, game.car.near.s))) / 1000;
       $('delta').textContent = `${Math.abs(d).toFixed(2)} s ${d <= 0 ? 'ahead of' : 'behind'} your best`;
       $('delta').className = d <= 0 ? 'ahead' : 'behind';
     } else { $('delta').textContent = ''; }
     const go = game.countdown <= 0;
-    $('lights').hidden = game.clock > 900;
-    [...$('lights').children].forEach((lamp, i) => { lamp.className = go ? 'green' : i < game.lit ? 'red' : ''; });
+    $('lights').hidden = game.clock > 1100;
+    $('hud').classList.toggle('starting', !$('lights').hidden); // makes room for the lights
+    document.querySelectorAll('#lights i').forEach((lamp, i) => { lamp.className = go ? 'green' : i < game.lit ? 'red' : ''; });
+    $('lights-word').textContent = go ? 'Go' : ['', 'Ready', 'Set'][game.lit];
     if (now > toastUntil) $('toast').textContent = '';
     $('nitro').style.setProperty('--v', `${game.car.nitro * 100}%`);
     $('nitro').className = game.car.boosting ? 'on' : game.car.drifting ? 'charging' : '';
@@ -315,10 +357,11 @@
       while (debt >= STEP) { step(); debt -= STEP; }
     }
     const f = debt / STEP, car = game.car, p = game.prev;
-    const lapMs = racing ? R.currentLapMs(game.timer, game.clock) : 0;
+    const lapMs = racing ? game.clock : 0; // from the green light
     const ghost = racing ? ghostPose(lapMs) : null, slot = $('map-slot');
     if (!racing) {
-      view.renderGarage({ slot: slot.getBoundingClientRect(), calm: calm.matches, dragging: !!dragFrom }, elapsed);
+      view.renderGarage({ slot: slot.getBoundingClientRect(), calm: calm.matches, dragging: fingers.size > 0 }, elapsed);
+      music.drive(null, dt);
       audio.update({ active: false });
       requestAnimationFrame(frame);
       return;
@@ -328,10 +371,11 @@
       vx: car.vx, vy: car.vy, speed: car.speed, slip: car.slip, steer: car.steer, offRoad: car.offRoad, s: car.near.s,
       boosting: car.boosting, braking: game.braking, countdown: game.countdown, ghost, showLine: prefs.line,
       racing, finished: game.finished, paused: game.paused, camera: game.camera, lookBack: pressed('back'),
-      dragging: !!dragFrom, calm: calm.matches,
+      dragging: fingers.size > 0, calm: calm.matches,
     }, elapsed);
     audio.update({ active: !game.paused && !moving, spec: game.driven, speed: car.speed, slip: car.slip, offRoad: car.offRoad,
       throttle: pressed('up'), brake: game.braking, boosting: car.boosting, countdown: game.countdown, impact: game.impact, rain: prefs.weather === 'rain' }, dt);
+    music.drive(game.paused || game.finished ? null : Math.abs(car.speed) / (game.driven.topSpeed * 0.9), dt);
     $('hud').hidden = game.finished;
     if (racing && !game.finished) drawHud(now, ghost, lapMs);
     requestAnimationFrame(frame);

@@ -1,0 +1,28 @@
+// Written by "npm run aero". Simulated drag area (m2), size of the wake (m3) and frontal area (m2).
+// Good for comparing the cars with each other, not as real-world figures: see the top of aero.js.
+(globalThis.RushIT = globalThis.RushIT || {}).AIR = {
+  pilot: { drag: 0.776, wake: 11.28, area: 2.21, shape: '1l6bvds' },
+  jackrabbit: { drag: 0.984, wake: 12.84, area: 2.5, shape: '16lhwcn' },
+  longhaul: { drag: 0.951, wake: 13.78, area: 2.42, shape: 'i747xs' },
+  needle: { drag: 1.026, wake: 10.82, area: 1.9, shape: '1flc5wj' },
+  brawler: { drag: 1.069, wake: 14.85, area: 2.68, shape: 'ow995g' },
+  slipstream: { drag: 1.131, wake: 14.04, area: 1.66, shape: '1e2b376' },
+  dune: { drag: 1.659, wake: 21.61, area: 3.34, shape: '1dxgumv' },
+  heritage: { drag: 0.881, wake: 10.66, area: 2.03, shape: 'gzkcvt' },
+  pebble: { drag: 1.024, wake: 12.57, area: 2.45, shape: 'bdpofu' },
+  vector: { drag: 1.308, wake: 13.31, area: 2.23, shape: '8u5xe0' },
+  tempest: { drag: 0.884, wake: 12.15, area: 2.26, shape: 'wuv8d3' },
+  nomad: { drag: 1.696, wake: 22.81, area: 3.26, shape: '1guvrbv' },
+  zephyr: { drag: 1.014, wake: 12.74, area: 2.2, shape: '1y69svt' },
+  eclipse: { drag: 1.001, wake: 12.58, area: 2.03, shape: 'b5b90u' },
+  monarch: { drag: 1.006, wake: 14.08, area: 2.68, shape: 'vutxb5' },
+  vandal: { drag: 1.045, wake: 13.56, area: 2.34, shape: '2ew8f6' },
+  scarab: { drag: 1.677, wake: 20.9, area: 2.5, shape: '17waxm4' },
+  meteor: { drag: 0.874, wake: 11.6, area: 1.31, shape: '2stmes' },
+  comet: { drag: 1.018, wake: 13.85, area: 2.14, shape: '1m15wq2' },
+  titan: { drag: 1.282, wake: 16.41, area: 2.82, shape: 'v67zss' },
+  ronin: { drag: 1.15, wake: 14.63, area: 2.73, shape: 'rm2hb7' },
+  boreal: { drag: 1.247, wake: 14.99, area: 2.8, shape: 'zvrjo0' },
+  volt: { drag: 0.989, wake: 12.61, area: 2.63, shape: 'xnt87z' },
+  falcon: { drag: 1.274, wake: 13.5, area: 2.39, shape: 'bxt5u2' },
+};

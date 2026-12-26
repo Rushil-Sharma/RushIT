@@ -31,7 +31,7 @@
 
   function buildStands(plan, height) {
     const root = new T.Group();
-    const flat = (color, extra) => new T.MeshStandardMaterial({ color, roughness: 0.8, ...extra });
+    const flat = (color, extra) => (R.lite ? new T.MeshLambertMaterial({ color, side: extra?.side ?? T.FrontSide }) : new T.MeshStandardMaterial({ color, roughness: 0.8, ...extra }));
     const steel = flat('#39414f', { metalness: 0.5, roughness: 0.5 }), concrete = flat('#a9adb4'), seat = flat('#23262d'), seat2 = flat('#ffcb1f'), roofMat = flat('#eceff3', { side: T.DoubleSide });
     for (const s of plan.stands) {
       const g = new T.Group(), depth = ROWS * DEEP;
