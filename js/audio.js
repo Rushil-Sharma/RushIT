@@ -32,7 +32,7 @@
       n.gravel = hiss('bandpass', 420, 0.7); n.grit = hiss('highpass', 2600, 0.5);
       n.tyre = hiss('bandpass', 950, 7); n.tyre2 = hiss('bandpass', 1430, 9);
       n.brake = hiss('bandpass', 2300, 3); n.boost = hiss('bandpass', 1100, 0.8);
-      n.crowd = hiss('bandpass', 900, 0.9); n.crowd2 = hiss('bandpass', 1900, 1.4);
+      n.rain = hiss('highpass', 1400, 0.3); n.drum = hiss('lowpass', 480, 0.4); n.spray = hiss('bandpass', 3400, 0.6);
 
       // Engine: two slightly detuned rich tones and a sub, roughened, then filtered by throttle
       const wave = ctx.createPeriodicWave(new Float32Array(10), new Float32Array([0, 1, 0.75, 0.5, 0.55, 0.3, 0.32, 0.16, 0.18, 0.1]));
@@ -70,7 +70,7 @@
     };
     const play = (name, value) => { if (ctx && awake) EVENTS[name](value); };
 
-    // s: { active, speed, slip, throttle, brake, offRoad, boosting, countdown, impact, crowd 0..1, cheer 0..1, spec }
+    // s: { active, speed, slip, throttle, brake, offRoad, boosting, countdown, impact, rain, spec }
     function update(s, dt) {
       if (!ctx) return;
       awake = s.active && !muted;
@@ -97,7 +97,7 @@
       popWait -= dt;
       if (!s.throttle && !waiting && rpm > 0.5 && v > 150 && popWait < 0) { popWait = 0.06 + Math.random() * 0.22; burst({ freq: 240 + Math.random() * 300, to: 90, gain: 0.1 + growl * 0.22, time: 0.07, q: 1.5 }); }
 
-      const slide = s.offRoad ? 0 : Math.min(1, Math.max(0, Math.abs(s.slip) - 70) / 220);
+      const slide = s.offRoad ? 0 : (s.rain ? 0.45 : 1) * Math.min(1, Math.max(0, Math.abs(s.slip) - 70) / 220);
       const stop = s.brake && s.speed > 40 && !s.offRoad ? Math.min(1, v / 500) : 0, wobble = Math.random();
       set(n.tyre.g.gain, slide * 0.75 + stop * 0.14); set(n.tyre2.g.gain, slide * 0.42);
       set(n.tyre.f.frequency, 830 + slide * 260 + wobble * 50); set(n.tyre2.f.frequency, 1300 + slide * 300 + wobble * 80);
@@ -111,8 +111,8 @@
       if (!s.boosting && lastBoost) burst({ freq: 2600, to: 400, gain: 0.25, time: 0.35, q: 1 });
       lastBoost = s.boosting;
       set(n.boost.g.gain, s.boosting ? 0.4 : 0, 0.08); set(n.boost.f.frequency, 900 + v);
-      const crowd = s.crowd * (0.1 + 0.32 * s.cheer) * (0.85 + Math.random() * 0.3);
-      set(n.crowd.g.gain, crowd, 0.15); set(n.crowd2.g.gain, crowd * 0.5, 0.12);
+      set(n.rain.g.gain, s.rain ? 0.05 : 0, 0.3); set(n.drum.g.gain, s.rain ? 0.16 + Math.random() * 0.05 : 0, 0.2);
+      set(n.spray.g.gain, s.rain ? 0.16 * Math.min(1, v / 500) : 0); // tyres clearing water
       if (s.impact > 50) EVENTS.hit(s.impact);
     }
 

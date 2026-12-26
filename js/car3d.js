@@ -187,7 +187,7 @@
     g.fillStyle = grad; g.fillRect(0, 0, 64, 64);
     const shade = new T.Mesh(new T.PlaneGeometry(L * 1.18, half * 2.9), new T.MeshBasicMaterial({ map: new T.CanvasTexture(c), transparent: true, depthWrite: false }));
     shade.rotation.x = -Math.PI / 2; shade.position.y = 0.03; shade.renderOrder = 2; root.add(shade);
-    return { root, body, wheels, flames, shade, tail: m.tail, parts: m.parts, length: L, half: track + 0.15, wheelRadius: r, axleF, axleR, bonnet };
+    return { root, body, wheels, flames, shade, tail: m.tail, head: m.head, parts: m.parts, length: L, half: track + 0.15, wheelRadius: r, axleF, axleR, bonnet };
   }
 
   // ---------- Closed cars ----------
@@ -379,10 +379,9 @@
     put(skin(cover, 24, 8), m.parts.roof); box(0.03, 0.15, 0.17, -0.09 * L + 0.006, 0.94, 0, m.gap);
     box(L * 0.2, 0.26, 0.012, -L * 0.3, 0.82, 0, m.parts.roof);
 
-    // Cockpit: driver, wheel, halo
+    // Cockpit: headrest, wheel, halo
     put(new T.SphereGeometry(0.3, 20, 12).scale(1.25, 0.32, 0.8), m.gap, 0.0, 0.66, 0);
-    put(new T.SphereGeometry(0.145, 20, 16), m.parts.stripe, -0.08, 0.84, 0);
-    put(new T.SphereGeometry(0.147, 20, 8, -0.95 + Math.PI, 1.9, 1.2, 0.5), m.glass, -0.08, 0.84, 0);
+    box(0.12, 0.2, 0.34, -0.3, 0.78, 0, m.black).rotation.z = 0.25;
     put(new T.TorusGeometry(0.09, 0.014, 8, 20).rotateY(Math.PI / 2), m.black, 0.26, 0.74, 0);
     put(new T.TorusGeometry(0.31, 0.028, 10, 28, Math.PI * 1.2).rotateZ(-Math.PI * 0.6).rotateX(Math.PI / 2).scale(1.35, 1, 1), m.parts.roof, 0, 0.98, 0);
     strut([0.42, 0.98, 0], [0.56, 0.62, 0], 0.025, m.parts.roof);

@@ -15,10 +15,13 @@
   storage = storage || { getItem: () => null, setItem() {} };
   let prefs = {};
   try { prefs = JSON.parse(storage.getItem(PREFS)) || {}; } catch { /* use defaults */ }
-  prefs = { ghost: true, line: true, sound: true, volume: 70, ...prefs, paint: prefs.paint || {} };
+  prefs = { ghost: true, line: true, sound: true, volume: 70, time: 'day', weather: 'clear', ...prefs, paint: prefs.paint || {} };
+  const env = () => ({ time: prefs.time, weather: prefs.weather });
+  const recordKey = () => R.recordKey(game.track, env());
   const savePrefs = () => { try { storage.setItem(PREFS, JSON.stringify(prefs)); } catch { /* ignore */ } };
 
   const board = R.createLeaderboard(storage), ghosts = R.createGhostStore(storage), audio = R.createAudio();
+  const music = R.createMusic(R.SONGS, prefs.music, (m) => { prefs.music = m; savePrefs(); });
   const tracks = {}, lines = {};
   const trackFor = (def) => tracks[def.id] || (tracks[def.id] = R.buildTrack(def));
   const lineFor = (def) => lines[def.id] || (lines[def.id] = R.buildLine(trackFor(def)));
@@ -34,12 +37,13 @@
   const calm = matchMedia('(prefers-reduced-motion: reduce)');
 
   const game = R.game = {
-    screen: 'menu', paused: false, finished: false, cheer: 0.3,
+    screen: 'menu', paused: false, finished: false,
     track: R.TRACKS.find((t) => t.id === prefs.track) || R.TRACKS[0],
     camera: Math.max(0, R.CAMERAS.findIndex((c) => c.id === prefs.camera)),
     spec: R.CARS.find((c) => c.id === prefs.car) || R.CARS[0],
   };
-  const driving = () => game.screen === 'race' && !game.paused && !game.finished;
+  let moving = false; // between screens
+  const driving = () => game.screen === 'race' && !game.paused && !game.finished && !moving;
 
   // ---------- Input ----------
   const KEYS = {
@@ -49,7 +53,9 @@
   };
   const ACTIONS = {
     KeyR: () => gridStart(), KeyC: () => nextCamera(), KeyE: () => finish(), Escape: () => pause(),
-    KeyG: () => toggle('ghost', 'Ghost'), KeyL: () => toggle('line', 'Fastest line'), KeyM: () => toggle('sound', 'Sound'),
+    KeyG: () => toggle('ghost', 'Ghost'), KeyL: () => toggle('line', 'Fastest line'), KeyM: () => toggle('sound', 'Game sound'),
+    KeyP: () => { music.toggle(); toast(music.playing ? `Playing ${music.songs[music.current]?.title}` : 'Music paused', 1.5); },
+    KeyN: () => { music.next(); toast(music.songs[music.current]?.title || 'No songs', 1.5); },
   };
   const held = new Set();
   const pressed = (action) => [...held].some((code) => KEYS[code] === action);
@@ -99,86 +105,29 @@
   for (const o of OPTIONS) $(`opt-${o}`).onchange = (e) => { prefs[o] = e.target.checked; savePrefs(); applyOptions(); };
   $('opt-volume').oninput = (e) => { prefs.volume = +e.target.value; savePrefs(); applyOptions(); };
 
-  // ---------- Menu ----------
-  const STATS = [
-    ['Top speed', (c) => c.topSpeed, 520, 780],
-    ['Acceleration', (c) => c.accel, 230, 470],
-    ['Braking', (c) => c.brake, 400, 800],
-    ['Handling', (c) => c.turn * c.grip, 6, 27.5],
-    ['Off road', (c) => -c.offroad, -2.2, -0.3],
-  ];
-  const thumbs = {};
-  const option = (group, item, selected, onPick, ...content) => {
-    const input = el('input', { type: 'radio', name: group, value: item.id, checked: item === selected });
-    input.addEventListener('change', () => onPick(item));
-    return el('label', {}, input, ...content);
-  };
-
-  function buildMenu() {
-    $('tracks').append(...R.TRACKS.map((t) => {
-      const map = el('canvas', { width: 150, height: 108 });
-      R.drawMap(map.getContext('2d'), trackFor(t), { line: 5, color: '#fff', edge: '#14213d' });
-      const km = (trackFor(t).length / 10000).toFixed(1);
-      return option('track', t, game.track, pickTrack, map,
-        el('div', {}, el('b', {}, t.name, el('span', { textContent: t.difficulty })), `${t.blurb} ${km} km.`));
-    }));
-    $('cars').append(...R.CARS.map((c) => {
-      const pic = thumbs[c.id] = el('canvas', { width: 360, height: 150 });
-      view.thumbnail(c, pic, paintFor(c));
-      return option('car', c, game.spec, pickCar, pic, el('b', { textContent: c.name }));
-    }));
-    $('paint').append(...R.PARTS.map(([part, label]) => {
-      const input = el('input', { type: 'color', id: `paint-${part}` });
-      input.addEventListener('input', () => {
-        prefs.paint[game.spec.id] = { ...prefs.paint[game.spec.id], [part]: input.value };
-        view.setPaint(part, input.value);
-      });
-      input.addEventListener('change', () => { savePrefs(); view.thumbnail(game.spec, thumbs[game.spec.id], paintFor(game.spec)); });
-      return el('label', {}, label, input);
-    }));
-    $('paint-reset').onclick = () => {
-      delete prefs.paint[game.spec.id]; savePrefs();
-      view.thumbnail(game.spec, thumbs[game.spec.id], paintFor(game.spec));
-      showCar();
-    };
-    $('driver').value = prefs.name || '';
-    $('menu').addEventListener('submit', (e) => {
-      e.preventDefault();
-      prefs.name = $('driver').value.trim();
-      savePrefs();
-      document.activeElement.blur();
-      startRace();
-    });
+  // ---------- Moving between the garage and the track ----------
+  async function curtain(title, note, change) { // fade to black, do the slow part, fade back
+    if (moving) return;
+    moving = true;
+    $('curtain-title').textContent = title; $('curtain-note').textContent = note;
+    $('curtain').classList.add('down');
+    await new Promise((done) => setTimeout(done, calm.matches ? 30 : 420));
+    try { change(); } finally {
+      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+      $('curtain').classList.remove('down');
+      moving = false;
+    }
   }
-  function pickTrack(t) { game.track = t; prefs.track = t.id; savePrefs(); showMenu(); }
-  function pickCar(c) { game.spec = c; prefs.car = c.id; savePrefs(); showMenu(); }
-
-  function showCar() {
-    const c = game.spec, paint = paintFor(c);
-    $('car-name').textContent = c.name;
-    $('car-blurb').textContent = c.blurb;
-    $('car-stats').replaceChildren(...STATS.map(([label, get, min, max]) => {
-      const bar = el('i');
-      bar.style.setProperty('--v', `${Math.round((get(c) - min) / (max - min) * 100)}%`);
-      return el('div', { className: 'stat' }, label, bar);
-    }));
-    for (const [part] of R.PARTS) $(`paint-${part}`).value = paint[part];
-    view.setCar(c, paint);
-  }
-
   function showMenu() {
     game.screen = document.body.dataset.screen = 'menu';
     game.paused = game.finished = false;
-    document.body.style.background = game.track.theme.ground;
-    const rows = board.list(R.trackKey(game.track));
-    $('board-title').textContent = `Best laps on ${game.track.name}`;
-    $('board-empty').hidden = rows.length > 0;
-    $('board').replaceChildren(...rows.map((r, i) => el('li', {}, el('span', { textContent: i + 1 }),
-      el('span', {}, r.name, el('small', { textContent: r.car })), el('b', { textContent: R.formatTime(r.ms) }))));
     view.setGhost();
-    showCar();
-    resetCar();
+    view.enter('garage');
+    menu.show();
   }
+  function toMenu() { curtain('RushIT', 'Garage', showMenu); $('results').close(); $('pause').close(); } // open dialogs would cover the curtain
+  const describe = () => `${R.TIMES.find((t) => t[0] === prefs.time)[1]}, ${R.WEATHERS.find((w) => w[0] === prefs.weather)[1].toLowerCase()}`;
+  const toRace = () => curtain(game.track.name, `${game.spec.name}. ${describe()}`, () => { menu.hide(); startRace(); });
 
   // ---------- Race ----------
   let toastUntil = 0;
@@ -186,26 +135,27 @@
 
   function resetCar() {
     game.course = trackFor(game.track);
-    view.setTrack(game.course);
     view.reset();
-    game.car = R.createCar(game.spec, game.course);
+    game.car = R.createCar(game.driven, game.course);
     game.prev = { x: game.car.x, y: game.car.y, angle: game.car.angle };
     game.braking = false;
     game.countdown = 0;
   }
 
   function loadGhost() {
-    game.ghost = ghosts.load(R.trackKey(game.track), driver());
+    game.ghost = ghosts.load(recordKey(), driver());
     if (game.ghost) view.setGhost(R.CARS.find((c) => c.id === game.ghost.car), game.ghost.paint); else view.setGhost();
   }
 
   // A drive lasts from the menu until finishing; restarting from the grid keeps its laps and stats.
   function startRace() {
-    const course = trackFor(game.track), line = lineFor(game.track), profile = R.speedProfile(line, game.spec);
+    const course = trackFor(game.track), line = lineFor(game.track), profile = R.speedProfile(line, game.driven = R.specFor(game.spec, env())); // the car as the weather leaves it
     game.session = R.createSession(course, profile);
     game.recorder = R.createRecorder();
-    view.setTrack(course);
-    view.setLine(course, line, profile.limit, game.spec);
+    view.setTrack(course, env());
+    view.enter('track');
+    view.setCar(game.spec, paintFor(game.spec));
+    view.setLine(course, line, profile.limit, game.driven);
     loadGhost();
     audio.start();
     gridStart();
@@ -231,12 +181,13 @@
     $('lap-no').textContent = laps.length + 1;
     $('lap-last').textContent = time(laps.at(-1));
     $('lap-best').textContent = time(laps.length ? Math.min(...laps) : undefined);
-    $('lap-record').textContent = time(board.list(R.trackKey(game.track))[0]?.ms);
+    $('lap-record').textContent = time(board.list(recordKey())[0]?.ms);
   }
   function pause() {
     if (game.paused) return;
     game.paused = true;
     held.clear();
+    $('pause-music').append($('music'));
     $('pause').showModal();
   }
   // Closing by button or Esc both end up here.
@@ -244,19 +195,20 @@
   $('resume').onclick = () => $('pause').close();
   $('restart').onclick = () => { $('pause').close(); gridStart(); };
   $('end').onclick = () => { $('pause').close(); game.paused = false; finish(); }; // the close event arrives too late for finish()
-  $('quit').onclick = () => { $('pause').close(); showMenu(); };
+  $('quit').onclick = toMenu;
+  // The music controls sit in the pause window while it is open; playback is not touched.
+  $('pause').addEventListener('close', () => $('music-home').append($('music')));
 
   function onLapEvent(event) {
     game.recorder.restart();
     if (event.type === 'cut') { toast('Lap not counted: you missed part of the track'); audio.play('cut'); }
     if (event.type === 'lap') {
       game.session.laps.push(event.ms);
-      game.cheer = 1;
-      const place = board.add(R.trackKey(game.track), {
+      const place = board.add(recordKey(), {
         name: driver(), car: game.spec.name, ms: event.ms, date: new Date().toISOString(),
       });
       const lap = game.finishedLap;
-      const best = ghosts.save(R.trackKey(game.track), driver(), { ...lap, ms: event.ms });
+      const best = ghosts.save(recordKey(), driver(), { ...lap, ms: event.ms });
       if (best) loadGhost();
       const note = place === 1 ? ', new track record' : best ? ', your best yet' : place ? `, number ${place} on the leaderboard` : '';
       toast(R.formatTime(event.ms) + note, 4);
@@ -273,9 +225,9 @@
     const sum = R.summarise(game.session), n = sum.laps.length;
     const count = (k, one, many = `${one}s`) => `${k} ${k === 1 ? one : many}`;
     const times = (k) => ['', 'once', 'twice'][k] || `${k} times`;
-    $('results-title').textContent = `${game.track.name} in the ${game.spec.name}`;
-    $('results-lead').textContent = n ? `${count(n, 'lap')} finished. Best lap ${R.formatTime(sum.best)}.`
-      : 'No full lap this time. Cross the line, drive a whole lap, and your times will show here.';
+    $('results-title').textContent = `${game.track.name}`;
+    $('results-lead').textContent = `${game.spec.name}. ${describe()}. ` + (n ? `${count(n, 'lap')} finished. Best lap ${R.formatTime(sum.best)}.`
+      : 'No full lap this time. Cross the line, drive a whole lap, and your times will show here.');
     const rows = [
       n && ['Average lap', R.formatTime(sum.average)],
       sum.spread !== null && ['Best to worst lap', `${(sum.spread / 1000).toFixed(2)} s apart`],
@@ -295,11 +247,11 @@
         c.offs && `left the road ${times(c.offs)}`, c.hits && `hit the barrier ${times(c.hits)}`].filter(Boolean).join(', ');
       return el('li', {}, el('b', { textContent: `Turn ${c.number}, ${c.label}` }), el('span', { textContent: why }));
     }) : [el('li', { textContent: drove ? 'None. You stayed close to the ideal pace everywhere.' : 'Drive through a few corners to find out.' })]));
-    R.drawMap($('results-map').getContext('2d'), game.course, { line: 9, color: '#fff', edge: '#14213d', marks: sum.tricky });
+    R.drawMap($('results-map').getContext('2d'), game.course, { line: 9, color: '#fff', edge: '#0b0c0f', marks: sum.tricky });
     $('results').showModal();
   }
   $('again').onclick = () => { $('results').close(); startRace(); };
-  $('leave').onclick = () => { $('results').close(); showMenu(); };
+  $('leave').onclick = toMenu;
   $('results').addEventListener('cancel', (e) => { e.preventDefault(); $('leave').click(); });
 
   function step() {
@@ -350,7 +302,7 @@
     if (now > toastUntil) $('toast').textContent = '';
     $('nitro').style.setProperty('--v', `${game.car.nitro * 100}%`);
     $('nitro').className = game.car.boosting ? 'on' : game.car.drifting ? 'charging' : '';
-    R.drawMap(mini, game.course, { line: 10, edge: '#14213d', ghost, car: { x: game.car.x, y: game.car.y, color: paintFor(game.spec).body } });
+    R.drawMap(mini, game.course, { line: 10, edge: '#0b0c0f', ghost, car: { x: game.car.x, y: game.car.y, color: paintFor(game.spec).body } });
   }
 
   let last = performance.now(), debt = 0;
@@ -358,31 +310,40 @@
     const elapsed = Math.max((now - last) / 1000, 0), dt = Math.min(elapsed, 0.1), racing = game.screen === 'race';
     last = now;
     game.impact = 0;
-    if (!game.paused && racing) {
+    if (!game.paused && racing && !moving) {
       debt += dt;
       while (debt >= STEP) { step(); debt -= STEP; }
     }
     const f = debt / STEP, car = game.car, p = game.prev;
     const lapMs = racing ? R.currentLapMs(game.timer, game.clock) : 0;
-    const ghost = racing ? ghostPose(lapMs) : null, near = view.crowdNear(car.x, car.y);
-    game.cheer += ((near > 0.3 ? 0.55 : 0.3) - game.cheer) * (1 - Math.exp(-0.5 * dt));
+    const ghost = racing ? ghostPose(lapMs) : null, slot = $('map-slot');
+    if (!racing) {
+      view.renderGarage({ slot: slot.getBoundingClientRect(), calm: calm.matches, dragging: !!dragFrom }, elapsed);
+      audio.update({ active: false });
+      requestAnimationFrame(frame);
+      return;
+    }
     view.render({
       x: p.x + (car.x - p.x) * f, y: p.y + (car.y - p.y) * f, angle: p.angle + (car.angle - p.angle) * f,
       vx: car.vx, vy: car.vy, speed: car.speed, slip: car.slip, steer: car.steer, offRoad: car.offRoad, s: car.near.s,
-      boosting: car.boosting, braking: game.braking, countdown: game.countdown, ghost, showLine: prefs.line, cheer: game.cheer,
+      boosting: car.boosting, braking: game.braking, countdown: game.countdown, ghost, showLine: prefs.line,
       racing, finished: game.finished, paused: game.paused, camera: game.camera, lookBack: pressed('back'),
-      dragging: !!dragFrom, calm: calm.matches, slot: $('map-slot').getBoundingClientRect(),
+      dragging: !!dragFrom, calm: calm.matches,
     }, elapsed);
-    audio.update({ active: racing && !game.paused, spec: game.spec, speed: car.speed, slip: car.slip, offRoad: car.offRoad,
-      throttle: pressed('up'), brake: game.braking, boosting: car.boosting, countdown: game.countdown, impact: game.impact, crowd: near, cheer: game.cheer }, dt);
+    audio.update({ active: !game.paused && !moving, spec: game.driven, speed: car.speed, slip: car.slip, offRoad: car.offRoad,
+      throttle: pressed('up'), brake: game.braking, boosting: car.boosting, countdown: game.countdown, impact: game.impact, rain: prefs.weather === 'rain' }, dt);
     $('hud').hidden = game.finished;
     if (racing && !game.finished) drawHud(now, ghost, lapMs);
     requestAnimationFrame(frame);
   }
   R.audio = audio; R.view = view; // handy from the browser console
 
-  view.setTrack(trackFor(game.track)); // thumbnails reflect its sky
-  buildMenu();
+  R.music = music;
+
+  // Browsers hold sound back until the first click or key press.
+  for (const type of ['pointerdown', 'keydown']) addEventListener(type, (e) => { if (!e.composedPath().includes($('music'))) music.resume(); }, { once: true, capture: true });
+  R.bindMusicControls(music);
+  const menu = R.createMenu({ game, prefs, savePrefs, view, board, trackFor, paintFor, env, recordKey, describe, driver, onRace: toRace });
   showMenu();
   showCamera();
   applyOptions();

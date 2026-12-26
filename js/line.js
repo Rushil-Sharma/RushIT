@@ -42,7 +42,7 @@
   // time = when a clean lap would reach each sample (ms).
   function speedProfile(line, spec) {
     const N = line.length, brake = spec.brake * 0.62;
-    const care = Math.min(0.9, 0.56 + spec.grip * 0.037); // low-grip cars run wide, so they need more margin
+    const care = Math.min(0.9, 0.56 + spec.grip * 0.037) - (spec.wet ? 0.07 : 0); // low-grip cars run wide, so they need more margin
     const limit = line.map((p) => Math.min(spec.topSpeed, R.cornerSpeed(spec, p.radius) * care));
     for (let k = N * 2; k-- > 0;) {
       const i = k % N;

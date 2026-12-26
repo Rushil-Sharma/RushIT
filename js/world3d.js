@@ -44,10 +44,10 @@
     const mat = new T.ShaderMaterial({
       side: T.BackSide, depthWrite: false, fog: false,
       uniforms: { top: { value: new T.Color(theme.skyTop) }, low: { value: new T.Color(theme.horizon) },
-        sun: { value: new T.Color(theme.sun) }, dir: { value: sunDir }, night: { value: theme.lamps ? 1 : 0 } },
+        sun: { value: new T.Color(theme.sun) }, dir: { value: sunDir }, night: { value: theme.lamps ? 1 : 0 }, rain: { value: theme.rain ? 1 : 0 } },
       vertexShader: 'varying vec3 d; void main(){ d = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
       fragmentShader: `
-        varying vec3 d; uniform vec3 top, low, sun, dir; uniform float night;
+        varying vec3 d; uniform vec3 top, low, sun, dir; uniform float night, rain;
         float h(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
         float n(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
           return mix(mix(h(i), h(i+vec2(1,0)), f.x), mix(h(i+vec2(0,1)), h(i+vec2(1,1)), f.x), f.y); }
@@ -56,13 +56,13 @@
           vec3 v = normalize(d); float y = max(v.y, 0.);
           vec3 c = mix(low, top, pow(smoothstep(0., .75, y), .6));
           float s = max(dot(v, dir), 0.);
-          c += sun * (pow(s, 6.) * .25 + pow(s, 60.) * .5) * (1. - night * .6);
+          c += sun * (pow(s, 6.) * .25 + pow(s, 60.) * .5) * (1. - night * .6) * (1. - rain * .85);
           vec2 q = v.xz / (y + .18);
-          float cl = smoothstep(.48, .8, fbm(q * vec2(1.1, 2.4))) * smoothstep(.02, .2, y);
-          c = mix(c, mix(low, sun, .5) * (1. + pow(s, 4.)) * mix(1., .35, night), cl * .75);
+          float cl = smoothstep(.48 - rain * .3, .8, fbm(q * vec2(1.1, 2.4))) * smoothstep(.02, .2, y);
+          c = mix(c, mix(low, sun, .5) * (1. + pow(s, 4.)) * mix(1., .35, night) * mix(1., .72, rain), cl * .75);
           vec3 g = v * 190., id = floor(g);
-          c += night * step(.997, h(id.xy + id.z * 17.3)) * smoothstep(.4, .05, length(fract(g) - .5)) * 2.5 * smoothstep(.15, .5, y) * (1. - cl) * .9;
-          c += sun * smoothstep(.9992, .9996, s) * mix(14., 3., night);
+          c += night * step(.997, h(id.xy + id.z * 17.3)) * smoothstep(.4, .05, length(fract(g) - .5)) * 2.5 * smoothstep(.15, .5, y) * (1. - cl) * .9 * (1. - rain);
+          c += sun * smoothstep(.9992, .9996, s) * mix(14., 3., night) * (1. - rain);
           gl_FragColor = vec4(c, 1.);
         }`,
     });
@@ -112,8 +112,9 @@
   }
 
   // ---------- Strips that follow the road ----------
-  function createWorld(track) {
-    const theme = track.def.theme, pts = track.points, N = pts.length, rnd = random(track.def.width * 7919);
+  // theme: the look from R.lookFor, i.e. the track's theme under a given sky.
+  function createWorld(track, theme) {
+    const pts = track.points, N = pts.length, rnd = random(track.def.width * 7919);
     const root = new T.Group(), height = heightField(track), h = height.near;
     const sides = pts.map((p, i) => { // unit vector to the driver's right at each sample
       const q = pts[(i + N - 1) % N], a = p.angle + R.wrapAngle(q.angle - p.angle) / 2;
@@ -177,7 +178,8 @@
       c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = 1;
       speckle(c, w, hh, tones, 60000, 2.4, 0.35, rnd);
     });
-    const groundMat = (map) => new T.MeshStandardMaterial({ map, roughness: 0.96 });
+    const damp = theme.rain ? 0.62 : 1; // wet ground is darker and has a sheen
+    const groundMat = (map) => new T.MeshStandardMaterial({ map, color: new T.Color(damp, damp, damp), roughness: theme.rain ? 0.66 : 0.96 });
     const inner = grid(x0, y0, x1, y1, CELL, height.full);
     normals(inner, height.full);
     add(inner, groundMat(painted));
@@ -214,8 +216,24 @@
       c.globalAlpha = 0.85;
       for (const y of [0, hh / 2]) c.fillRect(w / 2 - 0.09 * m, y, 0.18 * m, hh * 0.22);
     }, true);
-    const surface = (map, extra) => new T.MeshStandardMaterial({ map, roughness: 0.62, metalness: 0.05,
-      polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, ...extra });
+    const surface = (map, extra) => {
+      const mat = new T.MeshStandardMaterial({ map, roughness: 0.62, metalness: 0.05,
+        polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2, ...extra });
+      if (theme.rain) mat.onBeforeCompile = (sh) => {
+        // Wet: dark and glossy, with patches of standing water. How wet each spot is goes
+        // into the alpha channel (1 = dry), where the reflection pass picks it up.
+        sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+            float wetHash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+            float wetNoise(vec2 p){ vec2 i = floor(p), f = fract(p); f = f*f*(3.-2.*f);
+              return mix(mix(wetHash(i), wetHash(i+vec2(1,0)), f.x), mix(wetHash(i+vec2(0,1)), wetHash(i+vec2(1,1)), f.x), f.y); }`)
+          .replace('#include <map_fragment>', `#include <map_fragment>
+            float pool = smoothstep(.45, .7, wetNoise(vMapUv * vec2(5., 6.)) * .65 + wetNoise(vMapUv * vec2(13., 17.)) * .35);
+            diffuseColor.rgb *= mix(.55, .4, pool);`)
+          .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\n roughnessFactor = mix(.3, .07, pool);')
+          .replace('#include <dithering_fragment>', `#include <dithering_fragment>\n gl_FragColor.rgb *= ${theme.lamps ? '.35' : '.7'} / (gl_FragColor.rgb + ${theme.lamps ? '.35' : '.7'}); // no blinding glare from the sun or moon\n gl_FragColor.a = 1. - mix(.45, 1., pool);`);
+      };
+      return mat;
+    };
     // Whole number of texture repeats per lap, so there is no seam at the line.
     const tile = track.length * U / Math.round(track.length * U / 24);
     add(strip(0, N, across, 0.06, tile), surface(roadMap));
@@ -243,8 +261,8 @@
       for (let k = i; k < end; k += 11) boards.push([k, turn]);
     }
     const free = (x, y, gap) => !within(x, y, track.limit + gap);
-    const plan = R.planCrowd(track, at, sides, free);
-    const clear = (x, y, gap) => !plan.blocked(x, y, gap) && free(x, y, gap); // nothing may stand in the crowd
+    const plan = R.planStands(track, at, sides, free);
+    const clear = (x, y, gap) => !plan.blocked(x, y, gap) && free(x, y, gap); // nothing may grow through a stand
     const boardMat = new T.MeshStandardMaterial({ map: arrowMap, roughness: 0.5, side: T.DoubleSide, emissive: '#ffffff', emissiveMap: arrowMap, emissiveIntensity: theme.lamps ? 0.9 : 0.12 });
     for (const way of [-1, 1]) {
       const spots = boards.filter(([, turn]) => turn === way).map(([k]) => [k, ...at(k, -way * (track.limit + 9))]).filter(([, x, y]) => free(x, y, 5));
@@ -388,8 +406,8 @@
     }
     const span = (track.limit * 2 + 30) * U, start = pts[0], gantry = new T.Group(), steel = solid('#1c2538', { metalness: 0.5, roughness: 0.4 });
     const bannerMap = canvasTexture(2048, 160, (c, w, hh) => {
-      c.fillStyle = '#0a4d9e'; c.fillRect(0, 0, w, hh);
-      c.strokeStyle = '#fff'; c.lineWidth = 8; c.strokeRect(12, 12, w - 24, hh - 24);
+      c.fillStyle = '#101216'; c.fillRect(0, 0, w, hh);
+      c.strokeStyle = '#ffcb1f'; c.lineWidth = 8; c.strokeRect(12, 12, w - 24, hh - 24);
       c.fillStyle = '#fff'; c.textAlign = 'center'; c.textBaseline = 'middle';
       c.font = '700 104px Bahnschrift, "Arial Narrow", sans-serif';
       c.fillText('RushIT', w / 2, hh / 2 + 6);
@@ -405,11 +423,10 @@
     gantry.position.set(start.x * U, h(start.x, start.y), start.y * U); gantry.rotation.y = -start.angle;
     root.add(gantry);
 
-    const crowd = R.buildCrowd(plan, h, rnd);
-    root.add(crowd.root);
+    root.add(R.buildStands(plan, h));
     const sky = createSky(theme);
     root.add(sky.dome);
-    return { root, sky, stands: plan.stands, crowd: crowd.uniforms, height: h, fullHeight: height.full, theme, track };
+    return { root, sky, stands: plan.stands, height: h, fullHeight: height.full, theme, track };
   }
 
   function disposeTree(root) {

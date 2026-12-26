@@ -25,6 +25,42 @@
       }`,
   };
 
+  // Wet-road reflections, traced through the finished picture. Road pixels carry their
+  // wetness in the alpha channel (1 = dry). What is off screen falls back to the sky.
+  const WetShader = {
+    uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, proj: { value: new T.Matrix4() }, unproj: { value: new T.Matrix4() },
+      toWorld: { value: new T.Matrix4() }, up: { value: new T.Vector3() }, time: { value: 0 } },
+    vertexShader: 'varying vec2 u; void main(){ u = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+    fragmentShader: `varying vec2 u; uniform sampler2D tDiffuse, tDepth; uniform mat4 proj, unproj, toWorld; uniform vec3 up; uniform float time;
+      vec3 seen(vec2 q){ vec4 p = unproj * vec4(vec3(q, texture2D(tDepth, q).r) * 2. - 1., 1.); return p.xyz / p.w; }
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      vec2 rings(vec2 p){ // ripples where drops land
+        vec2 id = floor(p), f = fract(p) - .5; float n = hash(id), t = fract(time * 1.7 + n * 9.); f -= (vec2(hash(id + 3.), hash(id + 7.)) - .5) * .5;
+        float d = length(f), w = sin((d - t * .5) * 55.) * smoothstep(.09, 0., abs(d - t * .5)) * (1. - t); return f / (d + .01) * w; }
+      void main(){
+        vec4 c = texture2D(tDiffuse, u); float wet = clamp(1. - c.a, 0., 1.);
+        if (wet < .03) { gl_FragColor = vec4(c.rgb, 1.); return; }
+        vec3 P = seen(u), V = normalize(P); vec3 W = (toWorld * vec4(P, 1.)).xyz;
+        float near = smoothstep(45., 4., -P.z);
+        vec2 r = (rings(W.xz * 2.3) + rings(W.xz * 3.1 + 5.)) * .1 * near + (vec2(hash(floor(W.xz * 26.)), hash(floor(W.zx * 26.))) - .5) * .012 * (1. - wet * .75);
+        vec3 G = normalize(cross(dFdx(P), dFdy(P))); if (dot(G, up) < .85) G = up; // slope of the road
+        vec3 N = normalize(G + transpose(mat3(toWorld)) * vec3(r.x, 0., r.y));
+        vec3 D = reflect(V, N); float t = .12 + .1 * hash(gl_FragCoord.xy + time), hit = 0.; vec3 got = vec3(0.);
+        for (int i = 0; i < 30; i++) {
+          vec3 q = P + D * t; vec4 s = proj * vec4(q, 1.); vec2 at = s.xy / s.w * .5 + .5;
+          if (q.z > -.1 || at.x < 0. || at.x > 1. || at.y < 0. || at.y > 1.) break;
+          float gap = seen(at).z - q.z;
+          if (gap > .03 && gap < t * .3 + .35) { vec2 e = smoothstep(vec2(0.), vec2(.08), at) * smoothstep(vec2(1.), vec2(.92), at); hit = e.x * e.y; for (int k = 0; k < 6; k++) { float o = (float(k) + hash(gl_FragCoord.xy + float(k))) / 6. - .5; got += min(texture2D(tDiffuse, at + vec2(o * .012, o * .05) * min(t * .15, 1.)).rgb, vec3(6.)) / 6.; } break; }
+          t *= 1.23;
+        }
+        float f = mix(.1, 1., pow(1. - max(dot(-V, N), 0.), 4.)) * wet;
+        gl_FragColor = vec4(mix(c.rgb, got, clamp(f * 1.15, 0., .85) * hit), 1.);
+      }`,
+  };
+  class WetPass extends T.ShaderPass { // hands the shader the depth of the picture it is given
+    render(renderer, write, read, ...rest) { this.uniforms.tDepth.value = read.depthTexture; super.render(renderer, write, read, ...rest); }
+  }
+
   function createView(canvas) {
     const renderer = new T.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     renderer.toneMapping = T.ACESFilmicToneMapping;
@@ -40,15 +76,17 @@
     const beam = new T.SpotLight('#dfe9ff', 0, 90, 0.5, 0.7, 1.2); // headlights, night track only
     scene.add(sun, sun.target, sky, beam, beam.target);
 
-    const target = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 4 });
+    const target = new T.WebGLRenderTarget(4, 4, { type: T.HalfFloatType, samples: 4, depthTexture: new T.DepthTexture(4, 4) });
     const composer = new T.EffectComposer(renderer, target);
     const bloom = new T.UnrealBloomPass(new T.Vector2(4, 4), 0.26, 0.5, 1.1);
     const speedPass = new T.ShaderPass(SpeedShader);
-    composer.addPass(new T.RenderPass(scene, camera));
+    const wetPass = new WetPass(WetShader), renderPass = new T.RenderPass(scene, camera);
+    for (const p of [speedPass, wetPass]) p.material.depthTest = p.material.depthWrite = false; // their targets still hold scene depth
+    composer.addPass(renderPass); composer.addPass(wetPass);
     composer.addPass(bloom); composer.addPass(speedPass); composer.addPass(new T.OutputPass());
 
     // ---------- Quality: steps down by itself on slow machines ----------
-    const LEVELS = [{ ratio: 1.5, bloom: true }, { ratio: 1, bloom: true }, { ratio: 0.8, bloom: false }, { ratio: 0.6, bloom: false }];
+    const LEVELS = [{ ratio: 1.5, bloom: true, wet: true }, { ratio: 1, bloom: true, wet: true }, { ratio: 0.8, bloom: false }, { ratio: 0.6, bloom: false }];
     let level = 0, slow = 0, seen = 0, size = '';
     function resize() {
       const q = LEVELS[level], ratio = Math.min(devicePixelRatio || 1, q.ratio), key = [innerWidth, innerHeight, ratio].join();
@@ -69,16 +107,22 @@
     // ---------- World and car ----------
     let world = null, car = null, envTarget = null;
     const pmrem = new T.PMREMGenerator(renderer);
-    function setTrack(track) {
-      if (world && world.track === track) return;
+    const garage = R.createGarage(pmrem), aero = R.createAero(garage);
+    // env: { time, weather }
+    function setTrack(track, env) {
+      const key = [track.def.id, env.time, env.weather].join();
+      if (world && world.key === key) return;
       if (world) { scene.remove(world.root); R.disposeTree(world.root); }
-      world = R.createWorld(track);
+      world = R.createWorld(track, R.lookFor(track.def.theme, env)); world.key = key;
       scene.add(world.root);
       const t = world.theme;
       sun.color.set(t.sun); sun.intensity = t.light;
       sky.color.set(t.skyTop).lerp(new T.Color(t.horizon), 0.5); sky.groundColor.set(t.ground); sky.intensity = t.ambient;
       scene.fog = new T.Fog(new T.Color(t.horizon).lerp(new T.Color(t.skyTop), 0.18), ...t.fog);
-      beam.intensity = t.lamps ? 160 : 0;
+      beam.intensity = t.lamps ? 900 : t.rain ? 40 : 0;
+      const lit = t.lamps ? 0.3 : t.rain ? 0.6 : 1; // smoke, dust and rain are not lit by the scene, so dim them here
+      smoke.material.uniforms.lit.value = speckLook.lit.value = lit;
+      specks.visible = !t.rain; rain.visible = t.rain; rainLook.tone.value.setScalar(t.lamps ? 0.5 : 0.85);
       dustColor.set(t.runoff);
       speckLook.tone.value.set(t.scenery === 'rock' ? '#ffd9a8' : '#ffffff');
       speckLook.size.value = t.scenery === 'pine' ? 0.055 : 0.028; speckLook.fall.value = t.scenery === 'pine' ? 1.6 : 0.12;
@@ -90,14 +134,17 @@
       if (envTarget) envTarget.dispose();
       envTarget = pmrem.fromScene(skyScene, 0, 1, 3000);
       R.disposeTree(skyScene);
-      scene.environment = envTarget.texture; scene.environmentIntensity = t.lamps ? 0.9 : 0.65;
+      scene.environment = envTarget.texture; scene.environmentIntensity = t.lamps ? 0.9 : t.rain ? 0.8 : 0.65;
       reset();
     }
     function setCar(spec, paint) {
-      if (car) { scene.remove(car.root); R.disposeTree(car.root); }
+      if (car) { aero.set(false); car.root.removeFromParent(); R.disposeTree(car.root); }
       car = R.buildCar3d(spec, paint);
-      scene.add(car.root);
+      if (inGarage) garage.place(car); else scene.add(car.root);
     }
+    let inGarage = false;
+    function enter(where) { inGarage = where === 'garage'; renderPass.scene = inGarage ? garage.scene : scene; cam.ready = false; cam.orbitYaw = cam.orbitPitch = 0; }
+    const setAero = (on, onStats) => aero.set(on, car, onStats);
     const setPaint = (part, color) => { car.parts[part].color.set(color); };
 
     let ghost = null;
@@ -146,7 +193,7 @@
 
     // ---------- Specks in the air: pollen, dust or snow, wrapped around the camera ----------
     const SPECKS = 260, BOX = 34;
-    const speckLook = { time: { value: 0 }, eye: { value: new T.Vector3() }, tone: { value: new T.Color() }, size: { value: 1 }, fall: { value: 0 }, h: { value: 700 } };
+    const speckLook = { time: { value: 0 }, eye: { value: new T.Vector3() }, tone: { value: new T.Color() }, size: { value: 1 }, fall: { value: 0 }, h: { value: 700 }, lit: { value: 1 } };
     const speckGeo = new T.BufferGeometry();
     speckGeo.setAttribute('position', new T.Float32BufferAttribute(Array.from({ length: SPECKS * 3 }, () => Math.random() * BOX), 3));
     const specks = new T.Points(speckGeo, new T.ShaderMaterial({ uniforms: speckLook, transparent: true, depthWrite: false,
@@ -154,8 +201,22 @@
         void main(){ vec3 p = position + vec3(time * .9 + sin(time * .7 + position.y) * .5, -time * fall + sin(time + position.x) * .2, sin(time * .5 + position.z) * .6);
           p = mod(p - eye, ${BOX}.) - ${BOX / 2}. ; float d = length(p); a = smoothstep(${BOX / 2}., 9., d) * smoothstep(1.2, 3., d);
           vec4 m = viewMatrix * vec4(p + eye, 1.); gl_Position = projectionMatrix * m; gl_PointSize = clamp(size * h / max(-m.z, .5), 1., 9.); }`,
-      fragmentShader: 'uniform vec3 tone; varying float a; void main(){ gl_FragColor = vec4(tone, a * .5 * smoothstep(1., .3, length(gl_PointCoord - .5) * 2.)); }' }));
+      fragmentShader: 'uniform vec3 tone; uniform float lit; varying float a; void main(){ gl_FragColor = vec4(tone * lit, a * .5 * smoothstep(1., .3, length(gl_PointCoord - .5) * 2.)); }' }));
     specks.frustumCulled = false; specks.renderOrder = 3; scene.add(specks);
+
+    // ---------- Rain: streaks around the camera, slanted by how fast it moves ----------
+    const DROPS = 2600, rainLook = { time: speckLook.time, eye: speckLook.eye, drift: { value: new T.Vector3() }, tone: { value: new T.Color() } };
+    const dropPos = new Float32Array(DROPS * 6), dropEnd = new Float32Array(DROPS * 2);
+    for (let i = 0; i < DROPS; i++) { const p = [Math.random() * 30, Math.random() * 30, Math.random() * 30]; dropPos.set([...p, ...p], i * 6); dropEnd[i * 2 + 1] = 1; }
+    const rainGeo = new T.BufferGeometry();
+    rainGeo.setAttribute('position', new T.BufferAttribute(dropPos, 3)); rainGeo.setAttribute('tail', new T.BufferAttribute(dropEnd, 1));
+    const rain = new T.LineSegments(rainGeo, new T.ShaderMaterial({ uniforms: rainLook, transparent: true, depthWrite: false,
+      vertexShader: `attribute float tail; uniform float time; uniform vec3 eye, drift; varying float a;
+        void main(){ vec3 fall = vec3(1.6, -13. - fract(position.x * 7.) * 4., .8); vec3 p = mod(position + fall * time - eye, 30.) - 15.;
+          float d = length(p); a = smoothstep(15., 7., d) * smoothstep(.8, 2.2, d) * (1. - tail);
+          gl_Position = projectionMatrix * viewMatrix * vec4(p + eye - (fall - drift) * .026 * tail, 1.); }`,
+      fragmentShader: 'uniform vec3 tone; varying float a; void main(){ gl_FragColor = vec4(tone, a * .42); }' }));
+    rain.frustumCulled = false; rain.renderOrder = 8; rain.visible = false; scene.add(rain);
 
     // ---------- Skid marks ----------
     const SKIDS = 1400;
@@ -173,9 +234,9 @@
     const puffGeo = new T.BufferGeometry();
     const pPos = new T.BufferAttribute(new Float32Array(PUFFS * 3), 3), pLook = new T.BufferAttribute(new Float32Array(PUFFS * 2), 2), pCol = new T.BufferAttribute(new Float32Array(PUFFS * 3), 3);
     puffGeo.setAttribute('position', pPos); puffGeo.setAttribute('look', pLook); puffGeo.setAttribute('tone', pCol);
-    const smoke = new T.Points(puffGeo, new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { h: { value: 700 } },
+    const smoke = new T.Points(puffGeo, new T.ShaderMaterial({ transparent: true, depthWrite: false, uniforms: { h: { value: 700 }, lit: { value: 1 } },
       vertexShader: 'attribute vec2 look; attribute vec3 tone; varying float a; varying vec3 c; uniform float h; void main(){ a = look.y; c = tone; vec4 p = modelViewMatrix * vec4(position, 1.); gl_Position = projectionMatrix * p; gl_PointSize = min(look.x * h / max(-p.z, .3), 420.); }',
-      fragmentShader: 'varying float a; varying vec3 c; void main(){ float r = length(gl_PointCoord - .5) * 2.; gl_FragColor = vec4(c, a * pow(max(1. - r, 0.), 1.4)); }' }));
+      fragmentShader: 'uniform float lit; varying float a; varying vec3 c; void main(){ float r = length(gl_PointCoord - .5) * 2.; gl_FragColor = vec4(c * lit, a * pow(max(1. - r, 0.), 1.4)); }' }));
     smoke.frustumCulled = false; smoke.renderOrder = 3; scene.add(smoke);
     const dustColor = new T.Color(), smokeColor = new T.Color('#d5d8de');
     let puffAt = 0, puffDebt = 0;
@@ -190,8 +251,9 @@
       const c = Math.cos(state.angle), s = Math.sin(state.angle);
       const marking = state.racing && !state.offRoad && Math.abs(state.slip) > 95;
       const dusty = state.racing && state.offRoad && Math.abs(state.speed) > 90;
-      const haze = state.racing && !dusty && !marking && state.speed > 260; // faint road dust at speed
-      puffDebt = marking || dusty ? puffDebt + dt * 120 : haze ? puffDebt + dt * 22 : 0;
+      const spray = state.racing && world.theme.rain && state.speed > 90; // water thrown up by the tyres
+      const haze = state.racing && !spray && !dusty && !marking && state.speed > 260; // faint road dust at speed
+      puffDebt = marking || dusty || spray ? puffDebt + dt * 120 : haze ? puffDebt + dt * 22 : 0;
       [-1, 1].forEach((side, i) => {
         const wx = state.x * U + c * car.axleR - s * side * (car.half - 0.15), wz = state.y * U + s * car.axleR + c * side * (car.half - 0.15);
         const edge = (o) => { const x = wx - s * o, z = wz + c * o; return [x, world.height(x / U, z / U) + 0.09, z]; };
@@ -203,8 +265,8 @@
           skidAt = (skidAt + 1) % SKIDS; skidLast[i] = now;
         }
         for (let k = 0; k < Math.floor(puffDebt); k++) {
-          const p = puffs[puffAt], tone = marking ? smokeColor : dustColor;
-          p.life = p.span = 0.7 + Math.random() * 0.6; p.size = 0.9; p.grow = dusty ? 3 : 2.4; p.strength = dusty ? 0.3 : marking ? 0.15 : 0.07;
+          const p = puffs[puffAt], tone = marking || spray ? smokeColor : dustColor;
+          p.life = p.span = 0.7 + Math.random() * 0.6; p.size = 0.9; p.grow = dusty ? 3 : 2.4; p.strength = spray ? 0.05 + 0.1 * Math.min(1, state.speed / 600) : dusty ? 0.3 : marking ? 0.15 : 0.07;
           p.x = wx + (Math.random() - 0.5) * 0.9; p.z = wz + (Math.random() - 0.5) * 0.9; p.y = world.height(wx / U, wz / U) + 0.2;
           p.vx = state.vx * U * 0.18 + (Math.random() - 0.5) * 2; p.vz = state.vy * U * 0.18 + (Math.random() - 0.5) * 2; p.vy = 0.6 + Math.random();
           pCol.setXYZ(puffAt, tone.r, tone.g, tone.b); puffAt = (puffAt + 1) % PUFFS;
@@ -243,7 +305,8 @@
         }
       }
       car.body.rotation.set(lean.roll, 0, lean.pitch);
-      car.tail.emissiveIntensity = state.braking ? 6 : world.theme.lamps ? 3 : 1.6;
+      car.tail.emissiveIntensity = state.braking ? 6 : world.theme.lightsOn ? 3 : 1.6;
+      car.head.emissiveIntensity = world.theme.lamps ? 5 : world.theme.lightsOn ? 3 : 1.4;
       for (const flame of car.flames) {
         flame.visible = state.boosting;
         flame.scale.set(1, 1.0 + Math.random() * 0.7, 1);
@@ -269,14 +332,6 @@
         eye.y = Math.max(eye.y, world.fullHeight(eye.x / U, eye.z / U) + 0.7);
         look.set(base.x, base.y + 0.8, base.z);
         cam.fov = 50; cam.ready = false; camera.clearViewOffset();
-      } else if (!state.racing) { // showroom: circle the car inside the free part of the menu
-        if (!state.calm && !state.dragging) cam.spin += dt * 0.22;
-        const a = cam.spin + cam.orbitYaw, p = 0.2 + Math.max(-0.14, cam.orbitPitch), r = state.slot;
-        const tight = Math.min(r.width, r.height * 1.9), d = 7.2 * Math.max(1, innerHeight / tight * 0.95);
-        eye.set(base.x + Math.cos(a) * Math.cos(p) * d, base.y + 0.5 + Math.sin(p) * d, base.z + Math.sin(a) * Math.cos(p) * d);
-        look.set(base.x, base.y + 0.65, base.z);
-        cam.fov = 42; cam.ready = false;
-        camera.setViewOffset(innerWidth, innerHeight, innerWidth / 2 - (r.left + r.width / 2), innerHeight / 2 - (r.top + r.height / 2), innerWidth, innerHeight);
       } else {
         camera.clearViewOffset();
         const rate = Math.max(0, state.speed) * U, fast = Math.min(rate / 78, 1.25);
@@ -320,7 +375,29 @@
       car.root.visible = !(inside && mode.id === 'bumper');
     }
 
-    // state: car position and motion, plus { racing, paused, camera, countdown, lookBack, dragging, calm, slot }
+    // The garage: circle the car inside whatever part of the screen the menu leaves free.
+    const stage = { x: 0, y: 0, d: 8 };
+    function renderGarage({ slot, calm, dragging }, dt) {
+      const live = Math.min(dt, 0.1), show = garage.update(live, aero.on, calm), H = innerHeight;
+      watchSpeed(dt); resize();
+      if (!calm && !dragging) cam.spin += live * (aero.on ? 0.1 : 0.2);
+      const fov = 34, focal = 0.5 / Math.tan(fov * Math.PI / 360), width = car.length * 1.24 + (aero.on ? 1.2 : 0);
+      const goal = { x: slot.left + slot.width / 2, y: slot.top + slot.height * 0.54, d: Math.max(5.5, focal * H * Math.max(width / slot.width, 2.35 / slot.height)) };
+      const k = cam.ready && !calm ? 1 - Math.exp(-5 * live) : 1; cam.ready = true;
+      for (const n of ['x', 'y', 'd']) stage[n] += (goal[n] - stage[n]) * k;
+      const a = cam.spin + cam.orbitYaw - (1 - show.arrive) * 0.35, p = Math.max(0.03, 0.17 + cam.orbitPitch), d = stage.d * (1.12 - 0.12 * show.arrive);
+      eye.set(Math.cos(a) * Math.cos(p) * d, 0.55 + Math.sin(p) * d, Math.sin(a) * Math.cos(p) * d); look.set(0, 0.58, 0);
+      camera.up.set(0, 1, 0); camera.position.copy(eye); camera.lookAt(look); camera.fov = fov; camera.aspect = innerWidth / H;
+      camera.setViewOffset(innerWidth, H, innerWidth / 2 - stage.x, H / 2 - stage.y, innerWidth, H); camera.updateProjectionMatrix();
+      car.root.visible = true; car.flames.forEach((f) => { f.visible = false; });
+      car.tail.emissiveIntensity = 1.8; car.head.emissiveIntensity = 0.4 + 1.6 * show.arrive;
+      aero.update(live, renderer.domElement.height * focal);
+      wetPass.enabled = false; speedPass.uniforms.amount.value = 0;
+      bloom.strength = 0.07; // white paint would glow under the studio lights
+      composer.render(live);
+    }
+
+    // state: car position and motion, plus { racing, paused, camera, countdown, lookBack, dragging, calm }
     function render(state, dt) {
       watchSpeed(dt); resize();
       const live = state.paused ? 0 : Math.min(dt, 0.1);
@@ -337,8 +414,15 @@
       }
       if (guide) guide.visible = state.racing && !state.finished && state.showLine;
       lineLook.carS.value = state.s; lineLook.speed.value = Math.max(state.speed, 0);
-      world.crowd.time.value += live; world.crowd.cheer.value = state.calm ? 0 : state.cheer;
       speckLook.time.value += live; speckLook.eye.value.copy(camera.position);
+      rainLook.drift.value.set(state.vx * U, 0, state.vy * U).multiplyScalar(state.paused || state.finished ? 0 : 1);
+      bloom.strength = 0.26;
+      wetPass.enabled = world.theme.rain && !!LEVELS[level].wet;
+      if (wetPass.enabled) {
+        camera.updateMatrixWorld(); const w = wetPass.uniforms;
+        w.proj.value.copy(camera.projectionMatrix); w.unproj.value.copy(camera.projectionMatrixInverse); w.toWorld.value.copy(camera.matrixWorld);
+        w.up.value.set(0, 1, 0).transformDirection(camera.matrixWorldInverse); w.time.value = speckLook.time.value % 100;
+      }
       world.sky.dome.position.copy(camera.position);
       const step = 90 / 2048 * 8; // move the shadow in whole texels so it does not shimmer
       sun.target.position.set(Math.round(at.x / step) * step, at.y, Math.round(at.z / step) * step);
@@ -356,10 +440,10 @@
 
     // Still picture of a car for its menu card.
     function thumbnail(spec, out, paint) {
-      const room = new T.Scene(), model = R.buildCar3d(spec, paint), cam2 = new T.PerspectiveCamera(11.5, out.width / out.height, 0.1, 50);
+      const room = new T.Scene(), model = R.buildCar3d(spec, paint), cam2 = new T.PerspectiveCamera(13, out.width / out.height, 0.1, 50);
       const key = new T.DirectionalLight('#fff', 3); key.position.set(3, 6, 4);
-      room.add(model.root, key, new T.HemisphereLight('#fff', '#8893a8', 1.6)); room.environment = scene.environment;
-      cam2.position.set(7.4, 3.1, 7.4); cam2.lookAt(0, 0.42, 0);
+      room.add(model.root, key, new T.HemisphereLight('#fff', '#8893a8', 1.6)); room.environment = garage.env;
+      cam2.position.set(7.4, 3.1, 7.4); cam2.lookAt(0, 0.55, 0);
       const small = new T.WebGLRenderTarget(out.width, out.height, { samples: 4 });
       small.texture.colorSpace = T.SRGBColorSpace;
       renderer.setRenderTarget(small); renderer.setClearColor(0, 0); renderer.clear(); renderer.render(room, cam2);
@@ -372,10 +456,7 @@
       small.dispose(); R.disposeTree(model.root);
     }
 
-    // 0..1: how close the nearest grandstand is.
-    const crowdNear = (x, y) => Math.max(0, ...world.stands.map((s) => 1 - Math.hypot(s.x - x, s.y - y) / 1300));
-
-    return { setTrack, setCar, setPaint, setGhost, setLine, crowdNear, stands: () => world.stands, render, reset, drag, thumbnail, info: () => ({ level, calls: renderer.info.render.calls, camera }) };
+    return { setTrack, setCar, setPaint, setGhost, setLine, setAero, enter, render, renderGarage, reset, drag, thumbnail, info: () => ({ level, world, garage, wet: wetPass.enabled, calls: renderer.info.render.calls, camera }) };
   }
 
   R.createView = createView;
