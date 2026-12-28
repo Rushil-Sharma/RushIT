@@ -6,6 +6,7 @@
   // me(): { name, car, paint }; setup(): { track, time, weather, laps }; race: { load, go, pos, out, standings, lost }
   function createMultiplayer({ me, setup, setLaps, open, setOpen, onRoom, race }) {
     const server = R.roomServer(location), possible = !!server;
+    if (server?.remote) fetch(server.wake, { mode: 'no-cors' }).catch(() => {}); // free servers sleep: wake it before anyone opens this section
     let room = null, busy = false, sentMe = '', sentSetup = '', timer, looking = false, away = false, retry, rooms = null, shown = '';
     const net = R.createNet({ url: server?.url, on: {
       room(m) { const first = !room; busy = false; room = m; say(''); if (first) { sentMe = JSON.stringify(me()); sentSetup = JSON.stringify(m.setup); } draw(); onRoom(room); changed(); },

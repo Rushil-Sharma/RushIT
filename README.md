@@ -57,6 +57,9 @@ the room rules, apart from the network code.
 
 ## Track records
 
+On hold: `SHARED_RECORDS` in `js/online.js` is off, so records stay on each device. Set up the server as below before
+switching it on.
+
 Each track has one record, dry and wet, shared by everyone: the fastest solo lap from a standing start, with the
 driver's name. A lap set while the server is asleep or unreachable is sent later. Impossible times are refused, but
 a determined cheat could still fake a plausible one; edit `records.json` to remove it.
@@ -64,6 +67,12 @@ a determined cheat could still fake a plausible one; edit `records.json` to remo
 Render's free plan wipes its disk at every restart, so records live in `records.json` in a second GitHub repository.
 Set `RECORDS_REPO` (owner/name) and `RECORDS_TOKEN` on the server. Make the token fine-grained, for that one repository
 only, with Contents set to read and write. Never commit it. With `npm start`, records go in `records.json` here instead.
+
+## Play counts
+
+`js/analytics.js` sends anonymous counts to GoatCounter: first race ever, first race of the day, a finished lap, a
+multiplayer race, and the track, car and kind of device. No names, room codes or times. Localhost and home networks are
+not counted. To leave out your own device, open the site once with `#toggle-goatcounter` at the end of the address.
 
 ## Day, night and rain
 
@@ -120,6 +129,7 @@ Pause, then Graphics, overrides the choice.
 | `js/menu.js` | Garage screens and music controls |
 | `js/touch.js` | Steering wheel and tilt for phones and tablets |
 | `js/online.js` | Address of the multiplayer server |
+| `js/analytics.js` | Anonymous play counts |
 | `js/records.js` | Shared track records, in the game |
 | `tools/records.mjs` | Shared track records, on the server |
 | `js/net.js` | Connection, shared clock, and where the other cars are |

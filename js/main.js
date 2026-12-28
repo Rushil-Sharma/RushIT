@@ -18,7 +18,8 @@
   prefs = { ghost: true, line: true, sound: true, volume: 70, time: 'day', weather: 'clear', ...prefs, paint: prefs.paint || {} };
   let roomEnv = null, multi = null, menu = null; // in someone else's room, the host's conditions apply
   const env = () => roomEnv || { time: prefs.time, weather: prefs.weather };
-  const records = R.createRecords({ storage, server: R.roomServer(location), board: { list: (key) => board.list(key) }, onChange() { if (menu) menu.sync(); if (game.screen === 'race') updateLapInfo(); } });
+  const records = R.createRecords({ storage, server: R.SHARED_RECORDS ? R.roomServer(location) : null, board: { list: (key) => board.list(key) }, onChange() { if (menu) menu.sync(); if (game.screen === 'race') updateLapInfo(); } });
+  const analytics = R.createAnalytics({ storage });
   const recordKey = () => R.recordKey(game.track, env());
   const savePrefs = () => { multi?.changed(); try { storage.setItem(PREFS, JSON.stringify(prefs)); } catch { /* ignore */ } };
 
@@ -183,6 +184,7 @@
 
   // A drive lasts from the menu until finishing; restarting from the grid keeps its laps and stats.
   function startRace() {
+    analytics.race({ track: game.track, car: game.spec, multi: !!game.multi, phone: touch.on });
     const course = trackFor(game.track), line = game.line = lineFor(game.track), profile = R.speedProfile(line, game.driven = R.specFor(game.spec, env())); // the car as the weather leaves it
     game.session = R.createSession(course, profile);
     game.recorder = R.createRecorder();
@@ -421,6 +423,7 @@
     const event = R.updateLap(game.timer, car.near.s, t0, game.clock);
     if (event && event.type === 'lap' && !game.multi) game.finishedLap = game.recorder.finish(event.ms, game.spec.id, paintFor(game.spec));
     if (event) onLapEvent(event);
+    if (event?.type === 'lap') analytics.lap();
     if (game.finished) return;
     if (game.returning > 0) { game.clock = event.ms ?? game.clock; return; }
     if (!game.multi) game.recorder.add(game.clock, car, R.lapProgress(game.timer, car.near.s));
