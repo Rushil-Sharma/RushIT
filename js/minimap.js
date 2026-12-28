@@ -9,7 +9,7 @@
     }
     ctx.drawImage(r.picture, 0, 0);
   }
-  function drawMap(ctx, track, { line = 12, color = '#fff', edge = null, car = null, ghost = null, marks = [] } = {}) {
+  function drawMap(ctx, track, { line = 12, color = '#fff', edge = null, car = null, ghost = null, others = [], marks = [] } = {}) {
     const { width: W, height: H } = ctx.canvas, b = track.bounds, m = line + 4;
     const k = Math.min((W - m * 2) / (b.x1 - b.x0), (H - m * 2) / (b.y1 - b.y0));
     const ox = (W - (b.x1 - b.x0) * k) / 2 - b.x0 * k, oy = (H - (b.y1 - b.y0) * k) / 2 - b.y0 * k;
@@ -27,6 +27,7 @@
       ctx.fillStyle = fill; ctx.strokeStyle = '#14213d'; ctx.lineWidth = 5;
       ctx.beginPath(); ctx.arc(x * k + ox, y * k + oy, r, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     };
+    for (const o of others) dot(o.x, o.y, 11, o.color);
     if (ghost) dot(ghost.x, ghost.y, 10, '#9fd8ff');
     for (const p of marks) { // numbered corners
       dot(p.x, p.y, 20, '#ffcb1f');

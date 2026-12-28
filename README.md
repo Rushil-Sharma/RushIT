@@ -10,8 +10,7 @@ A 3D arcade time-trial racing game in JavaScript and Three.js. No install or bui
 | Up / W | Accelerate |
 | Down / S | Brake, then reverse |
 | Left, Right / A, D | Steer |
-| Space | Nitro |
-| X or K | Drift (refills nitro) |
+| X or K | Drift |
 | C | Next camera: chase, far chase, bonnet, bumper, helicopter |
 | B | Look back |
 | Mouse drag | Look around the car |
@@ -24,11 +23,37 @@ A 3D arcade time-trial racing game in JavaScript and Three.js. No install or bui
 
 Every lap starts from rest: when a lap ends the car goes back to the grid, the lights show Ready, Set, Go,
 and the clock runs from green. Laps that skip part of the track don't count. Times and ghosts from older
-versions had a flying start, so they stay saved but are no longer compared.
+versions had a flying start or nitro, so they stay saved but are no longer compared.
+
+Nitro is switched off. Set `R.NITRO_ON` to `true` in `js/physics.js` to bring it back, along with its lap times.
 The leaderboard keeps the ten best laps per track, one per driver and car, in this browser.
 
 Your best lap on each track is saved per driver name and replayed as a see-through ghost.
 The line on the road is the fastest path: green means go, yellow means lift, red means brake.
+
+## Multiplayer
+
+Up to 6 players a room, on computers, phones and tablets together:
+
+1. Everyone opens the same address: the game's web address if it is hosted (below), or on one Wi-Fi, run `npm start`
+   on one computer and open an address it prints.
+2. One player opens Multiplayer and creates a room. Public rooms are listed for everyone; private ones need the 4-letter code.
+3. The host picks the track, time, weather and 1 to 5 laps, and starts the race. Anyone not ready sits that one out.
+
+Cars pass through each other. Laps run on without stopping, and don't count towards solo records. Pausing doesn't
+stop the race, and it ends 90 seconds after the first car finishes. Records are kept per address, so times set by
+opening `index.html` as a file don't show when you open the game through `npm start`.
+
+### Playing over the internet
+
+The game itself can sit on GitHub Pages, but Pages cannot run the rooms server, so that goes elsewhere:
+
+1. On render.com choose New, Blueprint, and pick this repository. `render.yaml` holds the settings.
+2. Put the address Render gives you in `js/online.js`, then push.
+
+Any service that runs Node and allows WebSockets works too: start with `npm start`, set `ONLINE=1`, and set `ALLOW` to
+the game's website. Rooms live in memory, so run one copy only; a restart closes open rooms. `tools/rooms.mjs` holds
+the room rules, apart from the network code.
 
 ## Day, night and rain
 
@@ -84,6 +109,11 @@ Pause, then Graphics, overrides the choice.
 | `js/songs.js`, `js/music.js` | Song list and music player |
 | `js/menu.js` | Garage screens and music controls |
 | `js/touch.js` | Steering wheel and tilt for phones and tablets |
+| `js/online.js` | Address of the multiplayer server |
+| `js/net.js` | Connection, shared clock, and where the other cars are |
+| `js/multiplayer.js` | Room screen |
+| `js/rivals3d.js` | Other players' cars and name tags |
+| `tools/rooms.mjs` | Multiplayer rooms and the messages between players |
 | `tools/serve.mjs` | Lets phones on the same Wi-Fi open the game |
 | `js/main.js` | Input and game loop |
 | `tests/bot.js` | Automatic driver used by the tests |

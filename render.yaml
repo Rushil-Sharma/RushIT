@@ -1,0 +1,14 @@
+# The multiplayer rooms server, for render.com: New, Blueprint, then pick this repository.
+services:
+  - type: web
+    name: rushit-rooms
+    runtime: node
+    plan: free
+    region: singapore # the closest to India; it cannot be changed once the server exists
+    buildCommand: echo Nothing to build
+    startCommand: npm start
+    envVars:
+      - key: ONLINE
+        value: "1"
+      - key: ALLOW # websites whose pages may connect, separated by spaces
+        value: https://rushil-sharma.github.io

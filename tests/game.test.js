@@ -81,13 +81,16 @@ test('car stats change behaviour', () => {
   assert.ok(m.needle.brakeRate > m.longhaul.brakeRate);
 });
 
-test('nitro raises speed, runs out, and refills by drifting', () => {
+test('nitro is off; switched on, it raises speed, runs out, and refills by drifting', (t) => {
   const open = { ...R.buildTrack(R.TRACKS[0]), limit: 1e9, halfWidth: 1e9 };
   const car = R.createCar(R.CARS[0], open);
   const run = (seconds, input) => { for (let i = 0; i < seconds / DT; i++) R.stepCar(car, { ...IDLE, ...input }, open, DT); };
   run(15, { throttle: 1 });
   const plain = car.speed;
   car.nitro = 1;
+  run(2, { throttle: 1, nitro: true });
+  assert.ok(!car.boosting && car.speed < plain * 1.01, 'boosted while switched off');
+  R.NITRO_ON = true; t.after(() => { R.NITRO_ON = false; });
   run(2, { throttle: 1, nitro: true });
   assert.ok(car.boosting && car.speed > plain * 1.08);
   run(1.5, { throttle: 1, nitro: true });

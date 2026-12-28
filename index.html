@@ -17,6 +17,7 @@
       <button type="button" role="tab" data-tab="tracks" aria-controls="panel-tracks">Track</button>
       <button type="button" role="tab" data-tab="paint" aria-controls="panel-paint">Paint</button>
       <button type="button" role="tab" data-tab="records" aria-controls="panel-records">Records</button>
+      <button type="button" role="tab" data-tab="multi" aria-controls="panel-multi">Multiplayer</button>
     </div>
   </header>
 
@@ -39,6 +40,7 @@
 
   <section class="panel" id="panel-tracks" role="tabpanel" hidden>
     <h2>Track</h2>
+    <p id="host-note" class="small" hidden>The host of your room chooses these.</p>
     <div class="filter"><h3>Time</h3><div id="times" class="switch" role="radiogroup" aria-label="Time"></div></div>
     <div class="filter"><h3>Weather</h3><div id="weathers" class="switch" role="radiogroup" aria-label="Weather"></div></div>
     <p id="rain-note" class="small">Wet road: less grip, longer braking. Wet laps have their own records.</p>
@@ -60,6 +62,38 @@
     <p id="board-empty">No laps yet. Set the first one.</p>
     <label for="driver">Save my laps as</label>
     <input id="driver" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Player">
+  </section>
+  <section class="panel" id="panel-multi" role="tabpanel" hidden>
+    <h2>Multiplayer</h2>
+    <div id="room-off">
+      <p>Race up to 5 others.</p>
+      <p>Multiplayer is not available from here. To race on one Wi-Fi, run <b>npm start</b> in the game's folder on one computer. Then everyone, that computer included, opens the address it shows.</p>
+    </div>
+    <div id="room-out" hidden>
+      <h3>Public rooms</h3>
+      <p id="rooms-none" class="small"></p>
+      <ul id="rooms"></ul>
+      <label for="room-driver">Your name</label>
+      <input id="room-driver" class="line-input" maxlength="14" autocomplete="off" spellcheck="false" placeholder="Player">
+      <h3>Your own room</h3>
+      <div id="room-kind" class="switch" role="radiogroup" aria-label="Who can join"></div>
+      <p id="room-kind-note" class="small"></p>
+      <button type="button" id="room-create">Create a room</button>
+      <label for="room-code">Join with a code</label>
+      <div class="row"><input id="room-code" class="line-input" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="4 letters"><button type="button" id="room-join" class="quiet">Join</button></div>
+    </div>
+    <div id="room-in" hidden>
+      <p>Room code</p>
+      <output id="room-name"></output>
+      <p id="room-how" class="small"></p>
+      <ol id="room-players"></ol>
+      <div class="filter"><h3>Who can join</h3><div id="room-open" class="switch" role="radiogroup" aria-label="Who can join"></div></div>
+      <div class="filter"><h3>Laps</h3><div id="room-laps" class="switch" role="radiogroup" aria-label="Laps"></div></div>
+      <p id="room-note" class="small"></p>
+      <div id="room-last" hidden><h3>Last race</h3><ol id="room-results" class="board"></ol></div>
+      <button type="button" id="room-leave" class="quiet">Leave the room</button>
+    </div>
+    <p id="room-say" role="status"></p>
   </section>
 
   <footer>
@@ -98,10 +132,10 @@
     <output id="lap-time">0:00.000</output>
     <p id="delta"></p>
     <dl>
-      <div><dt>Lap</dt><dd id="lap-no"></dd></div>
+      <div class="lap-row"><dt>Lap</dt><dd id="lap-no"></dd></div>
       <div><dt>Last</dt><dd id="lap-last"></dd></div>
       <div><dt>Best this run</dt><dd id="lap-best"></dd></div>
-      <div><dt>Track record</dt><dd id="lap-record"></dd></div>
+      <div class="record-row"><dt>Track record</dt><dd id="lap-record"></dd></div>
     </dl>
   </div>
   <canvas id="minimap" width="440" height="320" aria-hidden="true"></canvas>
@@ -115,14 +149,14 @@
     <div class="pad left"><button type="button" data-hold="ArrowLeft" aria-label="Steer left"></button><button type="button" data-hold="ArrowRight" aria-label="Steer right"></button></div>
     <div id="wheel" aria-label="Steering wheel"><svg viewBox="-100 -100 200 200" aria-hidden="true"><circle r="84" fill="none" stroke="#15171c" stroke-width="26"/><circle r="84" fill="none" stroke="#ffffff50" stroke-width="2"/><path d="M-74 -4H74M0 0V76" stroke="#2a2e37" stroke-width="22"/><circle r="27" fill="#15171c" stroke="#ffffff50" stroke-width="2"/><path d="M-9 -84H9" stroke="#ffcb1f" stroke-width="26"/></svg></div>
     <div id="tilt" aria-hidden="true"><i></i></div>
-    <div class="pad right"><button type="button" data-hold="KeyX">Drift</button><button type="button" data-hold="Space">Nitro</button><button type="button" class="pedal" data-hold="ArrowDown">Brake</button><button type="button" class="pedal" data-hold="ArrowUp">Accelerate</button></div>
+    <div class="pad right"><button type="button" data-hold="Space">Nitro</button><button type="button" class="pedal" data-hold="ArrowDown">Brake</button><button type="button" class="pedal" data-hold="ArrowUp">Accelerate</button></div>
   </div>
   <div id="lights" aria-hidden="true"><i></i><i></i><i></i><b id="lights-word"></b></div>
   <p id="toast" role="status"></p>
 </div>
 
 <dialog id="pause" class="sign">
-  <h2>Paused</h2>
+  <h2 id="pause-title">Paused</h2>
   <button type="button" id="resume">Resume</button>
   <button type="button" id="restart" class="quiet">Restart from the grid</button>
   <button type="button" id="end" class="quiet">Finish and see results</button>
@@ -160,6 +194,13 @@
   </div>
 </dialog>
 
+<dialog id="standings" class="sign" aria-labelledby="standings-title">
+  <h2 id="standings-title"></h2>
+  <p id="standings-lead" role="status"></p>
+  <ol id="standings-rows" class="board"></ol>
+  <button type="button" id="standings-back">Back to the room</button>
+</dialog>
+
 <div id="curtain" aria-hidden="true"><b id="curtain-title"></b><span id="curtain-note"></span></div>
 
 <script src="vendor/three.js"></script>
@@ -186,6 +227,10 @@
 <script src="js/music.js"></script>
 <script src="js/songs.js"></script>
 <script src="js/touch.js"></script>
+<script src="js/online.js"></script>
+<script src="js/net.js"></script>
+<script src="js/rivals3d.js"></script>
+<script src="js/multiplayer.js"></script>
 <script src="js/menu.js"></script>
 <script src="js/main.js"></script>
 </body>

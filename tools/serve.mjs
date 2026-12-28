@@ -1,7 +1,9 @@
-// Lets a phone or tablet on the same Wi-Fi play: npm start, then open the address it prints.
+// Lets phones, tablets and other computers on the same Wi-Fi play, alone or against each other:
+// npm start, then open the address it prints. With ONLINE=1 (or on Render) it serves the internet instead:
+// one plain port, with the host's own https in front.
 // Serves only the game's own files. The https address has a home-made certificate, which tilt steering needs.
 import http from 'node:http'; import https from 'node:https'; import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
-import { fileURLToPath, pathToFileURL } from 'node:url'; import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { createRooms, attach } from './rooms.mjs'; import { fileURLToPath, pathToFileURL } from 'node:url'; import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.flac': 'audio/flac' };
@@ -11,7 +13,9 @@ export function handle(req, res) {
   let name; try { name = decodeURIComponent(req.url.split('?')[0]).slice(1) || 'index.html'; } catch { name = ''; }
   const file = path.join(ROOT, name), stat = ALLOWED.test(name) && fs.statSync(file, { throwIfNoEntry: false });
   if (!stat || !stat.isFile() || !['GET', 'HEAD'].includes(req.method)) { res.writeHead(404).end('Not found'); return; }
-  const head = { 'Content-Type': TYPES[path.extname(name).toLowerCase()], 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache' };
+  const tag = `"${stat.size}-${Math.round(stat.mtimeMs)}"`; // lets browsers keep songs and code they already have
+  if (req.headers['if-none-match']?.replace(/^W\//, '') === tag) { res.writeHead(304, { ETag: tag, 'Cache-Control': 'no-cache' }).end(); return; }
+  const head = { ETag: tag, 'Content-Type': TYPES[path.extname(name).toLowerCase()], 'Accept-Ranges': 'bytes', 'Cache-Control': 'no-cache' };
   let from = 0, to = stat.size - 1, code = 200; // phones ask for songs in pieces
   const range = /^bytes=(\d*)-(\d*)$/.exec(req.headers.range || '');
   if (range && (range[1] || range[2])) {
@@ -39,13 +43,22 @@ export function certificate(addresses) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const port = Number(process.env.PORT) || 8080;
+  if (process.env.ONLINE || process.env.RENDER) online(port); else local(port);
+}
+
+function online(port) {
+  const server = http.createServer(handle); attach(server, createRooms(), { maxConnections: 300, allow: (process.env.ALLOW || '').split(/\s+/).filter(Boolean) });
+  server.on('error', (e) => { console.error(e.message); process.exit(1); }).listen(port, '0.0.0.0', () => console.log(`RushIT is online on port ${port}`));
+}
+
+function local(port) {
   // Real network cards first; virtual ones (WSL, VirtualBox and so on) cannot be reached from a phone
   const found = Object.entries(os.networkInterfaces()).flatMap(([card, list]) => list.filter((a) => a.family === 'IPv4' && !a.internal && !a.address.startsWith('169.254.')).map((a) => [card, a.address]));
   const real = found.filter(([card]) => !/vEthernet|virtual|vmware|wsl|docker/i.test(card)), addresses = (real.length ? real : found).map((f) => f[1]);
   const failed = (e) => { console.error(e.code === 'EADDRINUSE' ? `Port ${e.port} is in use. Set PORT to another number.` : e.message); process.exit(1); };
-  http.createServer(handle).on('error', failed).listen(port);
-  https.createServer(certificate(addresses), handle).on('error', failed).listen(port + 1);
-  console.log('RushIT is ready for your phone or tablet. It must be on the same Wi-Fi as this computer.\n');
+  const rooms = createRooms({ addresses: addresses.map((a) => `http://${a}:${port}`) }); // one set, so both addresses can meet in a room
+  for (const [server, at] of [[http.createServer(handle), port], [https.createServer(certificate(addresses), handle), port + 1]]) { attach(server, rooms); server.on('error', failed).listen(at); }
+  console.log(`RushIT is ready. On this computer, open http://localhost:${port}\n\nOn phones, tablets and other computers on the same Wi-Fi, open:\n`);
   for (const a of addresses) console.log(`  http://${a}:${port}\n  https://${a}:${port + 1}   (for tilt steering; the browser warns about the certificate, choose to continue)\n`);
   if (!addresses.length) console.log('  No network found. Connect to Wi-Fi and try again.\n');
   console.log('If Windows asks, allow Node.js on private networks. Press Ctrl+C to stop.');

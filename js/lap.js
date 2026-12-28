@@ -31,8 +31,8 @@
     return null;
   }
 
-  // Distance into the lap; negative while the car is still on its way to the line.
-  const lapProgress = (timer, s) => (timer.crossed || s < timer.trackLength / 2 ? s : s - timer.trackLength);
+  // Distance into the lap; negative while the car is still behind the line.
+  const lapProgress = (timer, s) => (timer.nextSector > 1 || s < timer.trackLength / 2 ? s : s - timer.trackLength);
 
   const currentLapMs = (timer, now) => timer.startedAt === null ? 0 : now - timer.startedAt;
 

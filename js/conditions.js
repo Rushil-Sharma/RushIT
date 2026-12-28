@@ -27,9 +27,9 @@
     turn: spec.turn * 0.9, accel: spec.accel * 0.92 });
   const specFor = (spec, { weather }) => (weather === 'rain' ? inRain(spec) : spec);
 
-  // Wet and dry laps are not comparable, so they are kept apart. "grid": laps from a standing start;
-  // older saved laps had a flying start and stay under their old key.
-  const recordKey = (def, { weather }) => `${R.trackKey(def)}-grid` + (weather === 'rain' ? '-wet' : '');
+  // Laps that are not comparable are kept apart: wet and dry, and with nitro ("grid") or without ("plain").
+  // Older saved laps had a flying start and stay under their old key.
+  const recordKey = (def, { weather }) => `${R.trackKey(def)}-${R.NITRO_ON ? 'grid' : 'plain'}` + (weather === 'rain' ? '-wet' : '');
 
   Object.assign(R, { lookFor, specFor, recordKey });
 })(globalThis.RushIT = globalThis.RushIT || {});

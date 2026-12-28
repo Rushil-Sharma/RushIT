@@ -4,6 +4,7 @@
   const FULL_STEER_SPEED = 160; // below this the car turns less, down to 0 at rest
   const HIGH_SPEED_UNDERSTEER = 0.4;
 
+  R.NITRO_ON = false; // the one switch for nitro: its key, button, bar and speed boost
   const NITRO = { accel: 420, topSpeed: 1.25, burn: 1 / 2.8, trickle: 1 / 30, drift: 1 / 5 };
   const DRIFT_SLIP = 90; // sideways speed that counts as drifting
 
@@ -16,8 +17,9 @@
     radius * spec.turn / (1 + radius * spec.turn * HIGH_SPEED_UNDERSTEER / spec.topSpeed);
 
   R.GRID = 90; // the grid is this far before the line
-  function createCar(spec, track) {
-    const p = R.pointAt(track, -R.GRID);
+  // back and side: other places on the grid, for races with several cars.
+  function createCar(spec, track, back = R.GRID, side = 0) {
+    const p = R.pointAt(track, -back); p.x -= Math.sin(p.angle) * side; p.y += Math.cos(p.angle) * side;
     return { spec, x: p.x, y: p.y, angle: p.angle, vx: 0, vy: 0, steer: 0,
              speed: 0, slip: 0, nitro: 0.5, boosting: false, drifting: false, impact: 0, offRoad: false, near: R.nearest(track, p.x, p.y) };
   }
@@ -44,7 +46,7 @@
     side *= Math.exp(-grip * dt);
 
     // Nitro runs until the tank is empty, and needs a little in it to light.
-    car.boosting = !!input.nitro && car.nitro > (car.boosting ? 0 : 0.08);
+    car.boosting = R.NITRO_ON && !!input.nitro && car.nitro > (car.boosting ? 0 : 0.08);
     const topSpeed = spec.topSpeed * (car.boosting ? NITRO.topSpeed : 1);
     const throttle = car.boosting ? 1 : input.throttle;
     if (throttle > 0) {

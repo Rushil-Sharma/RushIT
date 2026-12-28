@@ -176,6 +176,27 @@
       ghost.root.visible = false; scene.add(ghost.root);
     }
 
+    // ---------- Other players ----------
+    const rivals = new Map();
+    function setRivals(list = []) { // [{ id, spec, paint, name }]
+      for (const r of rivals.values()) { scene.remove(r.root); R.disposeTree(r.root); }
+      rivals.clear();
+      for (const p of list) { const r = R.buildRival(p.spec, p.paint, p.name); r.root.visible = false; rivals.set(p.id, r); scene.add(r.root); }
+    }
+    function poseRivals(list, dt) { // [{ id, x, y, angle, speed, steer, braking, gone }]
+      for (const p of list) {
+        const r = rivals.get(p.id); if (!r) continue;
+        settle(r, p);
+        for (const wheel of r.wheels) { wheel.spin.rotation.z -= wheel.turn * p.speed * U / r.wheelRadius * dt; if (wheel.front) wheel.hub.rotation.y = -p.steer * 0.42; }
+        if (r.tail) r.tail.emissiveIntensity = p.braking ? 6 : world.theme.lightsOn ? 3 : 1.6;
+        if (r.head) r.head.emissiveIntensity = world.theme.lamps ? 5 : 1.4;
+        const apart = r.root.position.distanceTo(car.root.position);
+        const view = Math.min(0.3 + 0.7 * T.MathUtils.smoothstep(apart, 1.5, 5), T.MathUtils.smoothstep(r.root.position.distanceTo(camera.position), 3, 8));
+        r.fade(p.gone ? 0 : view, dt); // cars pass through each other, so do not hide the player's own, or block the camera
+        r.tag.visible = apart > 4 && apart < 350;
+      }
+    }
+
     // ---------- Fastest line ----------
     // Coloured by whether the car, at its current speed, could still slow down enough.
     const lineLook = { carS: { value: 0 }, speed: { value: 0 }, brake: { value: 1 }, lap: { value: 1 } };
@@ -439,6 +460,7 @@
           ghost.shell.opacity = 0.12 + 0.46 * T.MathUtils.smoothstep(roll, 1.5, 7);
         }
       }
+      if (state.rivals) poseRivals(state.rivals, live);
       if (guide) guide.visible = state.racing && !state.finished && state.showLine;
       lineLook.carS.value = state.s; lineLook.speed.value = Math.max(state.speed, 0);
       speckLook.time.value += live; speckLook.eye.value.copy(camera.position);
@@ -482,7 +504,7 @@
       small.dispose(); R.disposeTree(model.root);
     }
 
-    return { setTrack, setCar, setPaint, setGhost, setLine, setAero, enter, render, renderGarage, reset, drag, zoom, resetZoom: () => { cam.zoom = 1; }, thumbnail, info: () => ({ level, world, garage, wet: wetPass.enabled, calls: renderer.info.render.calls, camera }) };
+    return { setTrack, setCar, setPaint, setGhost, setRivals, setLine, setAero, enter, render, renderGarage, reset, drag, zoom, resetZoom: () => { cam.zoom = 1; }, thumbnail, info: () => ({ level, world, garage, wet: wetPass.enabled, calls: renderer.info.render.calls, camera }) };
   }
 
   R.createView = createView;

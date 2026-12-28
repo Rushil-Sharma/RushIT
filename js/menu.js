@@ -16,7 +16,7 @@
     return el('label', {}, input, ...content);
   };
 
-  function createMenu({ game, prefs, savePrefs, view, board, trackFor, paintFor, env, recordKey, describe, driver, onRace }) {
+  function createMenu({ game, prefs, savePrefs, view, board, trackFor, paintFor, env, recordKey, describe, driver, room, onRace, onTab }) {
     const thumbs = {}, cards = {};
     let tab = 'cars', aero = false;
 
@@ -29,6 +29,7 @@
       document.querySelectorAll('.panel').forEach((p) => { p.hidden = p.id !== `panel-${name}`; });
       if (name !== 'cars' && aero) setAero(false);
       if (name === 'records') showRecords();
+      onTab(name);
     }
     tabs.forEach((t, i) => {
       t.onclick = () => open(t.dataset.tab);
@@ -119,20 +120,27 @@
     }
     filter();
     for (const [id, key, list] of [['times', 'time', R.TIMES], ['weathers', 'weather', R.WEATHERS]]) {
-      $(id).append(...list.map(([value, label]) => radio(key, value, prefs[key] === value, () => { prefs[key] = value; changed(); }, el('span', { textContent: label }))));
+      $(id).append(...list.map(([value, label]) => radio(key, value, env()[key] === value, () => { prefs[key] = value; changed(); }, el('span', { textContent: label }))));
     }
     function changed() {
       savePrefs();
-      $('race-track').textContent = game.track.name; $('race-conditions').textContent = describe();
-      $('rain-note').hidden = prefs.weather !== 'rain';
+      $('race-track').textContent = game.track.name; const r = room(); // null when not in one
+      $('race-conditions').textContent = r ? `${describe()}. ${r.status}` : describe(); $('race').textContent = r ? r.label : 'Race'; $('race').disabled = !!r?.busy;
+      $('rain-note').hidden = env().weather !== 'rain';
       if (tab === 'records') showRecords();
+    }
+    function sync() { // a room was joined, changed or left: show its track and conditions, which only the host may change
+      const guest = !!room()?.guest, chosen = { track: game.track.id, ...env() };
+      for (const i of document.querySelectorAll('#panel-tracks input')) { if (!(i.name in chosen)) continue; i.checked = i.value === chosen[i.name]; i.disabled = guest; }
+      $('host-note').hidden = !guest;
+      changed();
     }
 
     // ---------- Records ----------
     function showRecords() {
       const rows = board.list(recordKey());
       $('board-title').textContent = game.track.name;
-      $('board-note').textContent = prefs.weather === 'rain' ? 'Wet laps, standing start' : 'Dry laps, standing start';
+      $('board-note').textContent = env().weather === 'rain' ? 'Wet laps, standing start' : 'Dry laps, standing start';
       $('board-empty').hidden = rows.length > 0;
       $('board').replaceChildren(...rows.map((r, i) => el('li', {}, el('span', { textContent: i + 1 }),
         el('span', {}, r.name, el('small', { textContent: r.car })), el('b', { textContent: R.formatTime(r.ms) }))));
@@ -156,7 +164,7 @@
     $('menu').addEventListener('submit', (e) => { e.preventDefault(); onRace(); });
 
     return {
-      show() { open(tab); changed(); showCar(); },
+      show(name) { open(name || tab); changed(); showCar(); }, sync,
       hide() { if (aero) setAero(false); document.activeElement?.blur(); },
     };
   }
