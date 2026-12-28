@@ -1,6 +1,6 @@
 // Where multiplayer rooms live when the game is on a website that only serves files, such as GitHub Pages.
 (function (R) {
-  R.ROOM_SERVER = ''; // for example 'https://my-rooms.onrender.com'. README: "Playing over the internet"
+  R.ROOM_SERVER = 'https://rushit-rooms.onrender.com'; // README: "Playing over the internet"
 
   // The address to connect to, or null if there is none. Played through npm start, the game uses that computer.
   R.roomServer = function (page, server = R.ROOM_SERVER) {
