@@ -16,7 +16,7 @@
     return el('label', {}, input, ...content);
   };
 
-  function createMenu({ game, prefs, savePrefs, view, board, trackFor, paintFor, env, recordKey, describe, driver, room, onRace, onTab }) {
+  function createMenu({ records, game, prefs, savePrefs, view, board, trackFor, paintFor, env, recordKey, describe, driver, room, onRace, onTab }) {
     const thumbs = {}, cards = {};
     let tab = 'cars', aero = false;
 
@@ -104,9 +104,10 @@
     const rows = R.TRACKS.map((t) => {
       const map = el('canvas', { width: 180, height: 130 }), course = trackFor(t);
       R.drawMap(map.getContext('2d'), course, { line: 6, color: '#fff' });
+      const record = el('small', { className: 'holder' });
       const row = radio('track', t.id, t === game.track, () => { game.track = t; prefs.track = t.id; changed(); }, map,
-        el('div', {}, el('b', { textContent: t.name }), el('span', { textContent: `${t.difficulty}, ${(course.length / 10000).toFixed(1)} km` }), el('p', { textContent: t.blurb })));
-      return { row, difficulty: t.difficulty, length: R.lengthClass(course) };
+        el('div', {}, el('b', { textContent: t.name }), el('span', { textContent: `${t.difficulty}, ${(course.length / 10000).toFixed(1)} km` }), el('p', { textContent: t.blurb }), record));
+      return { row, record, def: t, difficulty: t.difficulty, length: R.lengthClass(course) };
     }).sort((a, b) => R.DIFFICULTIES.indexOf(a.difficulty) - R.DIFFICULTIES.indexOf(b.difficulty));
     $('tracks').append(...rows.map((r) => r.row));
     const want = { difficulty: 'All', length: 'All', ...prefs.filter };
@@ -122,8 +123,12 @@
     for (const [id, key, list] of [['times', 'time', R.TIMES], ['weathers', 'weather', R.WEATHERS]]) {
       $(id).append(...list.map(([value, label]) => radio(key, value, env()[key] === value, () => { prefs[key] = value; changed(); }, el('span', { textContent: label }))));
     }
+    const holder = (r) => `${R.formatTime(r.ms)} by ${r.name}`;
+    function showHolders() { // the shared record on every track card, for the chosen weather
+      for (const { record, def } of rows) { const r = records.best(R.recordKey(def, env())); record.hidden = !records.shared || !records.ready(); record.classList.toggle('none', !r); record.textContent = r ? `Record ${holder(r)}` : 'No record yet'; }
+    }
     function changed() {
-      savePrefs();
+      savePrefs(); showHolders();
       $('race-track').textContent = game.track.name; const r = room(); // null when not in one
       $('race-conditions').textContent = r ? `${describe()}. ${r.status}` : describe(); $('race').textContent = r ? r.label : 'Race'; $('race').disabled = !!r?.busy;
       $('rain-note').hidden = env().weather !== 'rain';
@@ -138,7 +143,9 @@
 
     // ---------- Records ----------
     function showRecords() {
-      const rows = board.list(recordKey());
+      const rows = board.list(recordKey()), top = records.best(recordKey());
+      $('holder').hidden = !records.shared; $('holder-time').textContent = top ? R.formatTime(top.ms) : '–';
+      $('holder-name').textContent = top ? `${top.name}, ${(R.CARS.find((c) => c.id === top.car) || R.CARS[0]).name}` : records.ready() ? 'No record yet. It could be yours.' : 'Waiting for the record server…';
       $('board-title').textContent = game.track.name;
       $('board-note').textContent = env().weather === 'rain' ? 'Wet laps, standing start' : 'Dry laps, standing start';
       $('board-empty').hidden = rows.length > 0;

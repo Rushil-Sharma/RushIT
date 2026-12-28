@@ -7,7 +7,7 @@
     if (!/^https?:$/.test(page.protocol)) return null;
     const socket = (u) => `${u.protocol === 'https:' ? 'wss' : 'ws'}://${u.host}/play`;
     if (/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(page.hostname)) return { url: socket(page), remote: false };
-    if (server) { const u = new URL(server); return { url: socket(u), remote: u.host !== page.host, wake: u.origin }; }
+    if (server) { const u = new URL(server); return { url: socket(u), remote: u.host !== page.host }; }
     return /\.github\.io$/.test(page.hostname) ? null : { url: socket(page), remote: false };
   };
 })(globalThis.RushIT = globalThis.RushIT || {});

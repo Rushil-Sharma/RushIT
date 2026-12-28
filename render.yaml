@@ -12,3 +12,7 @@ services:
         value: "1"
       - key: ALLOW # websites whose pages may connect, separated by spaces
         value: https://rushil-sharma.github.io
+      - key: RECORDS_REPO # where track records are kept; see the README
+        value: Rushil-Sharma/rushit-records
+      - key: RECORDS_TOKEN # a secret: set it on Render, never here
+        sync: false

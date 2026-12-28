@@ -8,11 +8,12 @@ const LOAD_LIMIT = 20000, LEAD = 4000, LAST_CALL = 90000; // ms: wait for slow d
 const MAX_WRONG = 8, WRONG_WAIT = 60000; // wrong codes in a row before a pause, so private rooms cannot be found by guessing
 
 const text = (v, max) => (typeof v === 'string' ? v.replace(/[\u0000-\u001f\u007f-\u009f\u200b-\u200f\u2028-\u202e\u2066-\u2069]/g, '').trim().slice(0, max) : '');
+export const cleanName = (v) => text(v, 14) || 'Player';
 const word = (v, fallback) => (typeof v === 'string' && /^[a-z0-9]{1,20}$/.test(v) ? v : fallback);
 function cleanMe(me) {
   const paint = {};
   for (const k of ['body', 'roof', 'stripe', 'rims', 'spoiler', 'calipers']) if (/^#[0-9a-f]{6}$/i.test(me?.paint?.[k])) paint[k] = me.paint[k];
-  return { name: text(me?.name, 14) || 'Player', car: word(me?.car, 'pilot'), paint };
+  return { name: cleanName(me?.name), car: word(me?.car, 'pilot'), paint };
 }
 const cleanSetup = (s) => ({ track: word(s?.track, 'meadow'), time: s?.time === 'night' ? 'night' : 'day', weather: s?.weather === 'rain' ? 'rain' : 'clear', laps: Math.min(5, Math.max(1, Math.round(+s?.laps) || 3)) });
 

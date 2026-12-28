@@ -55,6 +55,16 @@ Any service that runs Node and allows WebSockets works too: start with `npm star
 the game's website. Rooms live in memory, so run one copy only; a restart closes open rooms. `tools/rooms.mjs` holds
 the room rules, apart from the network code.
 
+## Track records
+
+Each track has one record, dry and wet, shared by everyone: the fastest solo lap from a standing start, with the
+driver's name. A lap set while the server is asleep or unreachable is sent later. Impossible times are refused, but
+a determined cheat could still fake a plausible one; edit `records.json` to remove it.
+
+Render's free plan wipes its disk at every restart, so records live in `records.json` in a second GitHub repository.
+Set `RECORDS_REPO` (owner/name) and `RECORDS_TOKEN` on the server. Make the token fine-grained, for that one repository
+only, with Contents set to read and write. Never commit it. With `npm start`, records go in `records.json` here instead.
+
 ## Day, night and rain
 
 Pick time and weather in the garage, under Track. In the rain every car has a third less grip and
@@ -110,6 +120,8 @@ Pause, then Graphics, overrides the choice.
 | `js/menu.js` | Garage screens and music controls |
 | `js/touch.js` | Steering wheel and tilt for phones and tablets |
 | `js/online.js` | Address of the multiplayer server |
+| `js/records.js` | Shared track records, in the game |
+| `tools/records.mjs` | Shared track records, on the server |
 | `js/net.js` | Connection, shared clock, and where the other cars are |
 | `js/multiplayer.js` | Room screen |
 | `js/rivals3d.js` | Other players' cars and name tags |

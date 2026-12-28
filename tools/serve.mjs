@@ -3,7 +3,7 @@
 // one plain port, with the host's own https in front.
 // Serves only the game's own files. The https address has a home-made certificate, which tilt steering needs.
 import http from 'node:http'; import https from 'node:https'; import fs from 'node:fs'; import path from 'node:path'; import os from 'node:os';
-import { createRooms, attach } from './rooms.mjs'; import { fileURLToPath, pathToFileURL } from 'node:url'; import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
+import { createRooms, attach } from './rooms.mjs'; import { answer, createRecords, storeFor } from './records.mjs'; import { fileURLToPath, pathToFileURL } from 'node:url'; import { generateKeyPairSync, randomBytes, sign } from 'node:crypto';
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), '..');
 const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.mp3': 'audio/mpeg', '.ogg': 'audio/ogg', '.wav': 'audio/wav', '.m4a': 'audio/mp4', '.flac': 'audio/flac' };
@@ -46,8 +46,15 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   if (process.env.ONLINE || process.env.RENDER) online(port); else local(port);
 }
 
+// The game's files, plus the shared records
+function site(allow = []) {
+  const store = storeFor(process.env), records = store && createRecords(store);
+  if (!store) console.log('Shared records are off: set RECORDS_REPO and RECORDS_TOKEN.');
+  return (req, res) => { if (!answer(records, allow, req, res)) handle(req, res); };
+}
+
 function online(port) {
-  const server = http.createServer(handle); attach(server, createRooms(), { maxConnections: 300, allow: (process.env.ALLOW || '').split(/\s+/).filter(Boolean) });
+  const allow = (process.env.ALLOW || '').split(/\s+/).filter(Boolean), server = http.createServer(site(allow)); attach(server, createRooms(), { maxConnections: 300, allow });
   server.on('error', (e) => { console.error(e.message); process.exit(1); }).listen(port, '0.0.0.0', () => console.log(`RushIT is online on port ${port}`));
 }
 
@@ -57,7 +64,8 @@ function local(port) {
   const real = found.filter(([card]) => !/vEthernet|virtual|vmware|wsl|docker/i.test(card)), addresses = (real.length ? real : found).map((f) => f[1]);
   const failed = (e) => { console.error(e.code === 'EADDRINUSE' ? `Port ${e.port} is in use. Set PORT to another number.` : e.message); process.exit(1); };
   const rooms = createRooms({ addresses: addresses.map((a) => `http://${a}:${port}`) }); // one set, so both addresses can meet in a room
-  for (const [server, at] of [[http.createServer(handle), port], [https.createServer(certificate(addresses), handle), port + 1]]) { attach(server, rooms); server.on('error', failed).listen(at); }
+  const page = site();
+  for (const [server, at] of [[http.createServer(page), port], [https.createServer(certificate(addresses), page), port + 1]]) { attach(server, rooms); server.on('error', failed).listen(at); }
   console.log(`RushIT is ready. On this computer, open http://localhost:${port}\n\nOn phones, tablets and other computers on the same Wi-Fi, open:\n`);
   for (const a of addresses) console.log(`  http://${a}:${port}\n  https://${a}:${port + 1}   (for tilt steering; the browser warns about the certificate, choose to continue)\n`);
   if (!addresses.length) console.log('  No network found. Connect to Wi-Fi and try again.\n');

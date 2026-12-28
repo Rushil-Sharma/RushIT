@@ -16,8 +16,9 @@
   let prefs = {};
   try { prefs = JSON.parse(storage.getItem(PREFS)) || {}; } catch { /* use defaults */ }
   prefs = { ghost: true, line: true, sound: true, volume: 70, time: 'day', weather: 'clear', ...prefs, paint: prefs.paint || {} };
-  let roomEnv = null, multi = null; // in someone else's room, the host's conditions apply
+  let roomEnv = null, multi = null, menu = null; // in someone else's room, the host's conditions apply
   const env = () => roomEnv || { time: prefs.time, weather: prefs.weather };
+  const records = R.createRecords({ storage, server: R.roomServer(location), board: { list: (key) => board.list(key) }, onChange() { if (menu) menu.sync(); if (game.screen === 'race') updateLapInfo(); } });
   const recordKey = () => R.recordKey(game.track, env());
   const savePrefs = () => { multi?.changed(); try { storage.setItem(PREFS, JSON.stringify(prefs)); } catch { /* ignore */ } };
 
@@ -221,7 +222,7 @@
     $('lap-no').textContent = game.multi ? `${Math.min(laps.length + 1, game.multi.laps)} of ${game.multi.laps}` : laps.length + 1;
     $('lap-last').textContent = time(laps.at(-1));
     $('lap-best').textContent = time(laps.length ? Math.min(...laps) : undefined);
-    $('lap-record').textContent = time(board.list(recordKey())[0]?.ms);
+    $('lap-record').textContent = time((records.shared ? records.best(recordKey()) : board.list(recordKey())[0])?.ms);
   }
   function pause() {
     if (game.paused || game.dialog) return;
@@ -255,7 +256,11 @@
       const lap = game.finishedLap;
       const best = ghosts.save(recordKey(), driver(), { ...lap, ms: event.ms });
       if (best) loadGhost();
-      const note = place === 1 ? ', new track record' : best ? ', your best yet' : place ? `, number ${place} on the leaderboard` : '';
+      if (place === 1) {
+        const key = recordKey(), name = game.track.name;
+        records.sync().then((won) => { if (won.includes(key)) { toast(`You hold the ${name} record: ${R.formatTime(event.ms)}`, 5); audio.play('record'); } });
+      }
+      const note = place === 1 ? (records.shared ? ', the best on this device' : ', new track record') : best ? ', your best yet' : place ? `, number ${place} on the leaderboard` : '';
       toast(R.formatTime(event.ms) + note, 4);
       audio.play(place === 1 || best ? 'record' : 'lap');
     }
@@ -498,7 +503,8 @@
     setLaps(n) { prefs.laps = n; savePrefs(); }, open: () => prefs.privateRoom !== true, setOpen(on) { prefs.privateRoom = !on; savePrefs(); }, onRoom, race });
   const roomInfo = () => (multi.room ? { label: multi.label(), status: multi.status(), guest: !multi.hosting(), busy: multi.room.state !== 'lobby' } : null);
   const onRace = () => { if (!multi.room) { multi.look(false); return toRace(); } touch.enterRace(); multi.press(); };
-  const menu = R.createMenu({ game, prefs, savePrefs, view, board, trackFor, paintFor, env, recordKey, describe, driver, room: roomInfo, onRace, onTab: (tab) => multi.look(tab === 'multi') });
+  menu = R.createMenu({ records, game, prefs, savePrefs, view, board, trackFor, paintFor, env, recordKey, describe, driver, room: roomInfo, onRace, onTab: (tab) => multi.look(tab === 'multi') });
+  records.sync();
   $('room-driver').value = prefs.name || '';
   $('room-driver').oninput = () => { prefs.name = $('room-driver').value.trim(); $('driver').value = prefs.name; savePrefs(); };
   $('driver').addEventListener('input', () => { $('room-driver').value = $('driver').value; });
